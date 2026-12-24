@@ -127,7 +127,7 @@ The main process sends requests to `mlx_lm.server` and streams the reply to the 
 - **Conversation length.** This Mac reads about 175 tokens per second, so rereading a long chat is the slowest thing the app does. Three things keep that rare and short:
   - The model gets at most about 8,000 tokens of history, by an estimate that runs high. The full chat stays saved and visible, and a notice says when old messages were left out.
   - The model server remembers what it has read, as long as the next prompt starts the same way. So a chat that outgrows the limit is cut to half of it at once, instead of losing one message every turn.
-  - The server keeps the last few chats, up to 1 GB, so that writing a title or visiting another chat does not push this one out.
+  - The server keeps the last few chats, up to 512 MB, so that writing a title or visiting another chat does not push this one out.
 
   While a long chat is read, the window shows how far it has got.
 - **Stop.** Closing the stream ends generation in the model server.

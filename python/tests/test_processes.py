@@ -34,6 +34,7 @@ class Process:
             [sys.executable, PYTHON / script],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             env={
                 **os.environ,
                 "ASSISTANT_TOKEN": TOKEN,
@@ -135,6 +136,30 @@ def test_refuses_requests_without_the_token(chat: int) -> None:
             urllib.request.urlopen(f"http://127.0.0.1:{chat}{path}")
     with pytest.raises(urllib.error.HTTPError, match="401"):
         ask(chat, token="wrong")
+
+
+def test_hanging_up_stops_the_answer_quietly(models: Path) -> None:
+    process = Process("chat_server.py", models)
+    port = process.read()["port"]
+    process.read()
+    body = {
+        "messages": [{"role": "user", "content": "hello"}],
+        "stream": True,
+        "max_tokens": 100_000,
+        "logit_bias": {"256": -100},
+    }
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        for _ in range(4):
+            response.readline()
+    # With the endless answer still going, this one would share its time.
+    assert ask(port)[-1] == "data: [DONE]"
+    assert process.close() == 0
+    assert "Traceback" not in process.child.stderr.read().decode()
 
 
 def send(process: Process, samples: np.ndarray) -> dict[str, Any]:

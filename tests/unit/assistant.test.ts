@@ -73,6 +73,16 @@ describe("Assistant", () => {
     expect(shown.at(-1)).toMatchObject({ content: "It is 4.", status: "done" });
   });
 
+  test("warming up does not get in the way of a real message", async () => {
+    void assistant.warmUp();
+    expect((await call(0)).prompt[0]!.role).toBe("system");
+    const { chat } = assistant.send(null, "one", quick);
+    const answer = await call(1);
+    answer.say("answer");
+    answer.finish();
+    await vi.waitFor(() => expect(last(chat.id).content).toBe("answer"));
+  });
+
   test("a new message goes ahead of a title that is still being written", async () => {
     const { chat } = assistant.send(null, "one", quick);
     (await call(0)).say("answer");

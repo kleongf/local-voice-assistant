@@ -6,6 +6,7 @@ import {
   type ChatServer,
   cleanTitle,
   MODEL_STOPPED,
+  type PromptMessage,
   streamAnswer,
   titleFromMessage,
 } from "./llm";
@@ -31,7 +32,7 @@ export class Assistant {
   private readonly jobs: Job[] = [];
   private working = false;
   private closed = false;
-  private title: AbortController | null = null;
+  private background: AbortController | null = null;
 
   constructor(
     private readonly store: ChatStore,
@@ -66,7 +67,7 @@ export class Assistant {
     const message = this.store.addMessage(chatId, "assistant", "", "waiting");
     this.jobs.push({ chatId, message, options, abort: new AbortController() });
     // An answer matters more than a title that is still being written.
-    this.title?.abort();
+    this.background?.abort();
     this.chatsChanged();
     void this.work();
     return { chat: this.store.getChat(chatId)!, messages: this.store.getMessages(chatId) };
@@ -92,7 +93,7 @@ export class Assistant {
   /** Stop everything and save what has been written so far. */
   close(): void {
     this.closed = true;
-    this.title?.abort();
+    this.background?.abort();
     for (const job of this.jobs) {
       job.abort.abort();
       job.message.status = "stopped";
@@ -196,35 +197,51 @@ export class Assistant {
   private async suggestTitle(job: Job): Promise<void> {
     const [question] = this.store.getMessages(job.chatId);
     if (!question || job.abort.signal.aborted) return;
-    const abort = (this.title = new AbortController());
+    // The first words of the message stay as the title if this fails.
+    const text = await this.inBackground(24, [
+      {
+        role: "user",
+        content:
+          "Write a title of two to six words for a chat that starts with the message below. " +
+          "Reply with the title only, in the language of the message.\n\n" +
+          question.content.slice(0, 400),
+      },
+    ]);
+    const title = cleanTitle(text);
+    if (title && !this.closed) {
+      this.store.suggestTitle(job.chatId, title);
+      this.chatsChanged();
+    }
+  }
+
+  /**
+   * Have the model read the system prompt, which it then remembers. Otherwise
+   * the first answer after a launch takes several seconds longer to start.
+   */
+  async warmUp(): Promise<void> {
+    if (this.jobs.length > 0) return;
+    await this.inBackground(1, [...buildPrompt([]).messages, { role: "user", content: "Hi" }]);
+  }
+
+  /** Ask for something that can be dropped as soon as a real message comes. */
+  private async inBackground(maxTokens: number, messages: PromptMessage[]): Promise<string> {
+    const abort = (this.background = new AbortController());
     const timer = setTimeout(() => abort.abort(), 20_000);
+    let text = "";
     try {
-      let text = "";
       await streamAnswer(
         await this.getServer(abort.signal),
-        [
-          {
-            role: "user",
-            content:
-              "Write a title of two to six words for a chat that starts with the message below. " +
-              "Reply with the title only, in the language of the message.\n\n" +
-              question.content.slice(0, 1500),
-          },
-        ],
-        { thinking: false, maxTokens: 24, signal: abort.signal },
+        messages,
+        { thinking: false, maxTokens, signal: abort.signal },
         { onDelta: ({ content }) => (text += content) },
       );
-      const title = cleanTitle(text);
-      if (title && !this.closed) {
-        this.store.suggestTitle(job.chatId, title);
-        this.chatsChanged();
-      }
+      return text;
     } catch (error) {
-      // The first words of the message stay as the title.
-      this.events.log(`[title] ${String(error)}`);
+      this.events.log(`[background] ${String(error)}`);
+      return "";
     } finally {
       clearTimeout(timer);
-      this.title = null;
+      if (this.background === abort) this.background = null;
     }
   }
 

@@ -18,16 +18,16 @@ export function listenForShortcuts(): void {
       event.preventDefault();
       if (repeat) return;
       microphoneKeyDown = true;
-      press();
+      press(event.timeStamp);
     } else if (code === "KeyN" && metaKey && !ctrlKey && !altKey && !shiftKey) {
       event.preventDefault();
       newChat();
     }
   });
-  window.addEventListener("keyup", ({ code }) => {
+  window.addEventListener("keyup", ({ code, timeStamp }) => {
     if (code !== "KeyM" || !microphoneKeyDown) return;
     microphoneKeyDown = false;
-    release();
+    release(timeStamp);
   });
   window.addEventListener("blur", () => {
     microphoneKeyDown = false;

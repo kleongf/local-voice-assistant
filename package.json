@@ -20,7 +20,7 @@
     "test": "vitest run",
     "test:app": "electron-vite build && playwright test",
     "test:real": "playwright test --config playwright.real.config.ts",
-    "test:python": "uv run --project python --directory python pytest -q"
+    "test:python": "uv run --directory python pytest -q"
   },
   "devDependencies": {
     "@assistant-ui/react": "^0.16.0",

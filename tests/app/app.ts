@@ -53,6 +53,8 @@ export class App {
       env: {
         ...(process.env as Record<string, string>),
         ASSISTANT_DATA_DIR: this.dataFolder,
+        // To watch a test, run it with ASSISTANT_HIDDEN=0.
+        ASSISTANT_HIDDEN: process.env.ASSISTANT_HIDDEN ?? "1",
         ...env,
       },
     });
@@ -82,6 +84,22 @@ export class App {
 
   chat(title: string): Locator {
     return this.page.getByRole("navigation").getByRole("button", { name: title, exact: true });
+  }
+
+  /** Make the microphone play this recording from the moment it opens. */
+  async hear(wav: Buffer): Promise<void> {
+    await this.page.evaluate(async (base64) => {
+      const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+      const context = new AudioContext();
+      const buffer = await context.decodeAudioData(bytes.buffer);
+      navigator.mediaDevices.getUserMedia = () => {
+        const microphone = context.createMediaStreamDestination();
+        const recording = new AudioBufferSourceNode(context, { buffer });
+        recording.connect(microphone);
+        recording.start();
+        return Promise.resolve(microphone.stream);
+      };
+    }, wav.toString("base64"));
   }
 
   async send(text: string): Promise<void> {

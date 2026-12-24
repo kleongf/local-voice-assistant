@@ -44,7 +44,7 @@ npm run dev
 |---|---|
 | `npm run typecheck`, `npm run lint` | Types, common mistakes, and formatting |
 | `npm test` | Saving, searching, prompts, and the click-or-hold timing |
-| `npm run test:app` | The real window with pretend models, using Playwright and axe |
+| `npm run test:app` | The real window with pretend models, using Playwright and axe. It stays hidden, so you can keep working. To watch it, set `ASSISTANT_HIDDEN=0`. |
 | `npm run test:python` | The Python processes with tiny random models |
 | `npm run test:real` | The app with the real models, on a Mac. Set `ASSISTANT_APP` to test a packaged copy. |
 | `uv run --project python python python/check_models.py` | Whether both models fit and run fast enough on this Mac |

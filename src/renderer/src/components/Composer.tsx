@@ -26,7 +26,7 @@ export default function Composer({ pane }: { pane: number }) {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     // While recording, Enter finishes it. The text can be checked before a
     // second Enter sends it.
-    if (phase === "recording" && !event.repeat) press();
+    if (phase === "recording" && !event.repeat) press(event.timeStamp);
     const answering = useStore.getState().messages.at(-1)?.status;
     if (phase !== "idle" || answering === "waiting" || answering === "streaming") {
       event.preventDefault();
