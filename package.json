@@ -13,7 +13,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
-    "package": "npm run build && cp \"$(command -v uv)\" build/uv && electron-builder --mac",
+    "package": "npm run build && cp -f \"$(command -v uv)\" build/uv && electron-builder --mac",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
