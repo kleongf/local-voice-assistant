@@ -1,6 +1,6 @@
 # Implementation plan
 
-**Status, 2026-12-24:** all five milestones are written, and the automatic checks pass. What is left is under [Milestones](#milestones).
+**Status, 2026-12-24:** all five milestones are built. The packaged app passes every automatic check on Kevin's Mac, with the real models. What is left is under [Milestones](#milestones).
 
 ## What we are building
 
@@ -211,10 +211,23 @@ tests/
 ## Milestones
 
 1. **Prove the models on the Mac.** Done. Qwen3.5-4B passed every limit, and the 9B did not.
-2. **Text chat in Electron.** Written and tested with pretend models.
-3. **Saved chats.** Written and tested, including a restart and a force quit during an answer.
-4. **Voice.** Written and tested with a pretend microphone, by button and by keyboard.
-5. **Installable app.** `npm run package` builds it. The packaged app still has to pass `npm run test:real` on the Mac, run with Wi-Fi off, and leave nothing running after it quits.
+2. **Text chat in Electron.** Done.
+3. **Saved chats.** Done, including a restart and a force quit during an answer.
+4. **Voice.** Done, by button and by keyboard, with a computer voice. Kevin's own voice and microphone still have to be tried.
+5. **Installable app.** Done. `npm run package` builds it, and nothing is left running after a force quit. It has not been tried with Wi-Fi off, though the models are told never to use the network.
+
+Measured in the packaged app on the M2 Air, in a single run:
+
+| What | Time |
+|---|---|
+| Ready to chat after opening, with the models downloaded | 13 s |
+| First word of the first answer | 1.4 s |
+| First word of a short question after that | 0.8 s |
+| First word after pasting a long text (about 260 lines) | 21 s |
+| First word of the next questions about that text | 1.4 s and 0.8 s |
+| Text of a spoken sentence, after the recording stops | 1.3 s |
+
+The whole app peaked at 5.7 GB of memory.
 
 ## Testing
 
