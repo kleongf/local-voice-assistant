@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -20,16 +20,11 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "assistant-real-"));
-  const speech = join(folder, "speech.wav");
-  execFileSync("say", ["-o", speech, "--file-format=WAVE", "--data-format=LEI16@48000", SENTENCE]);
   app = new App(folder);
   const packaged = process.env.ASSISTANT_APP;
   const started = Date.now();
   await app.launch({
-    args: [
-      ...(packaged ? [] : [resolve(".")]),
-      `--use-file-for-fake-audio-capture=${speech}%noloop`,
-    ],
+    args: packaged ? [] : [resolve(".")],
     ...(packaged && { executablePath: packaged }),
   });
   await expect(app.microphone).toBeEnabled();
@@ -102,13 +97,18 @@ test("thinking works, and an answer can be stopped", async () => {
 });
 
 test("speech becomes text, and Enter sends it", async () => {
+  const wav = join(folder, "speech.wav");
+  execFileSync("say", ["-o", wav, "--file-format=WAVE", "--data-format=LEI16@48000", SENTENCE]);
+  await app.hear(await readFile(wav));
   await newChat();
   await app.page.keyboard.press("Control+m");
   await expect(app.page.getByRole("button", { name: "Stop recording" })).toBeVisible();
   await app.page.waitForTimeout(5500);
   const stopped = Date.now();
   await app.page.keyboard.press("Control+m");
-  await expect(app.messageBox).toHaveValue(/\w/);
+  await expect(app.microphone).toBeEnabled();
+  console.log("Notices:", await app.page.locator("[data-sonner-toast]").allInnerTexts());
+  await expect(app.messageBox).toHaveValue(/\w/, { timeout: 2000 });
   const heard = await app.messageBox.inputValue();
   console.log(`\nSaid:  ${SENTENCE}\nHeard: ${heard}\nAfter ${seconds(stopped)}`);
   expect(heard.toLowerCase()).toContain("python function");

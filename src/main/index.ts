@@ -1,13 +1,12 @@
 import { appendFileSync, mkdirSync, statSync, truncateSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { readFile } from "node:fs/promises";
+import { extname, join } from "node:path";
 import {
   app,
   BrowserWindow,
   ipcMain,
   Menu,
   nativeTheme,
-  net,
   protocol,
   session,
   shell,
@@ -40,6 +39,11 @@ const MAX_MESSAGE_LENGTH = 200_000;
 
 // Tests use their own data folder, so they never touch real chats.
 if (process.env.ASSISTANT_DATA_DIR) app.setPath("userData", process.env.ASSISTANT_DATA_DIR);
+
+// Tests run without a window on screen, a Dock icon, or taking the keyboard, so
+// that the Mac can be used meanwhile.
+const HIDDEN = process.env.ASSISTANT_HIDDEN === "1";
+if (HIDDEN) app.setActivationPolicy?.("prohibited");
 
 if (!app.requestSingleInstanceLock()) app.exit();
 
@@ -92,16 +96,39 @@ function isOurPage(address: string): boolean {
   return url.protocol === ours.protocol && url.host === ours.host;
 }
 
+const CONTENT_TYPES: Record<string, string> = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+};
+
 function servePage(): void {
   const root = join(import.meta.dirname, "../renderer");
-  protocol.handle("app", (request) => {
+  protocol.handle("app", async (request) => {
     const { host, pathname } = new URL(request.url);
     const file = join(root, decodeURIComponent(pathname));
     if (host !== "assistant" || !file.startsWith(join(root, "/"))) {
       return new Response("Not found", { status: 404 });
     }
-    return net.fetch(pathToFileURL(file).toString());
+    return new Response(await readFile(file), {
+      headers: { "Content-Type": CONTENT_TYPES[extname(file)] ?? "application/octet-stream" },
+    });
   });
+}
+
+/** Rarely, the first try fails for no clear reason, which leaves the window blank. */
+async function loadPage(window: BrowserWindow, log: (line: string) => void): Promise<void> {
+  for (let attempt = 1; attempt <= 3 && !window.isDestroyed(); attempt++) {
+    try {
+      await window.loadURL(pageUrl());
+      return;
+    } catch (error) {
+      log(`[window] attempt ${attempt}: ${String(error)}`);
+    }
+  }
 }
 
 /** The page may use the microphone, and nothing else. */
@@ -128,12 +155,13 @@ function openInBrowser(url: string): void {
   }
 }
 
-function createWindow(): void {
+function createWindow(log: (line: string) => void): void {
   window = new BrowserWindow({
     width: 1080,
     height: 760,
     minWidth: 520,
     minHeight: 420,
+    show: !HIDDEN,
     title: app.getName(),
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     trafficLightPosition: { x: 16, y: 17 },
@@ -147,6 +175,8 @@ function createWindow(): void {
       nodeIntegration: false,
       // Keep recording and streaming at full speed behind other windows.
       backgroundThrottling: false,
+      // Without this, a hidden window sometimes stops drawing.
+      offscreen: HIDDEN,
     },
   });
   window.on("closed", () => (window = null));
@@ -159,7 +189,7 @@ function createWindow(): void {
     event.preventDefault();
     openInBrowser(event.url);
   });
-  void window.loadURL(pageUrl());
+  void loadPage(window, log);
 }
 
 function send(channel: string, value: unknown): void {
@@ -189,7 +219,10 @@ function main(): void {
 
   const status = (): AppStatus => ({ setup, chat: chat.state, speech: speech.state });
   const statusChanged = () => send(EVENTS.status, status());
-  const chat = new ChatModel(statusChanged, log);
+  const chat = new ChatModel(() => {
+    statusChanged();
+    if (chat.state.state === "ready") void assistant.warmUp();
+  }, log);
   const speech = new SpeechModel(statusChanged, log);
   const assistant = new Assistant(store, (signal) => chat.server(signal), {
     onMessage: (message) => send(EVENTS.message, message),
@@ -355,11 +388,11 @@ function main(): void {
       { role: "windowMenu" },
     ]),
   );
-  createWindow();
+  createWindow(log);
   void startModels();
 
   app.on("activate", () => {
-    if (!window) createWindow();
+    if (!window) createWindow(log);
   });
   app.on("second-instance", () => {
     window?.restore();

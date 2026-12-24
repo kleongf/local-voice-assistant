@@ -1,6 +1,6 @@
 # Implementation plan
 
-**Status, 2026-12-24:** all five milestones are written, and the automatic checks pass. What is left is under [Milestones](#milestones).
+**Status, 2026-12-24:** all five milestones are built. The packaged app passes every automatic check on Kevin's Mac, with the real models. What is left is under [Milestones](#milestones).
 
 ## What we are building
 
@@ -127,7 +127,7 @@ The main process sends requests to `mlx_lm.server` and streams the reply to the 
 - **Conversation length.** This Mac reads about 175 tokens per second, so rereading a long chat is the slowest thing the app does. Three things keep that rare and short:
   - The model gets at most about 8,000 tokens of history, by an estimate that runs high. The full chat stays saved and visible, and a notice says when old messages were left out.
   - The model server remembers what it has read, as long as the next prompt starts the same way. So a chat that outgrows the limit is cut to half of it at once, instead of losing one message every turn.
-  - The server keeps the last few chats, up to 1 GB, so that writing a title or visiting another chat does not push this one out.
+  - The server keeps the last few chats, up to 512 MB, so that writing a title or visiting another chat does not push this one out.
 
   While a long chat is read, the window shows how far it has got.
 - **Stop.** Closing the stream ends generation in the model server.
@@ -211,10 +211,23 @@ tests/
 ## Milestones
 
 1. **Prove the models on the Mac.** Done. Qwen3.5-4B passed every limit, and the 9B did not.
-2. **Text chat in Electron.** Written and tested with pretend models.
-3. **Saved chats.** Written and tested, including a restart and a force quit during an answer.
-4. **Voice.** Written and tested with a pretend microphone, by button and by keyboard.
-5. **Installable app.** `npm run package` builds it. The packaged app still has to pass `npm run test:real` on the Mac, run with Wi-Fi off, and leave nothing running after it quits.
+2. **Text chat in Electron.** Done.
+3. **Saved chats.** Done, including a restart and a force quit during an answer.
+4. **Voice.** Done, by button and by keyboard, with a computer voice. Kevin's own voice and microphone still have to be tried.
+5. **Installable app.** Done. `npm run package` builds it, and nothing is left running after a force quit. It has not been tried with Wi-Fi off, though the models are told never to use the network.
+
+Measured in the packaged app on the M2 Air, in a single run:
+
+| What | Time |
+|---|---|
+| Ready to chat after opening, with the models downloaded | 13 s |
+| First word of the first answer | 1.4 s |
+| First word of a short question after that | 0.8 s |
+| First word after pasting a long text (about 260 lines) | 21 s |
+| First word of the next questions about that text | 1.4 s and 0.8 s |
+| Text of a spoken sentence, after the recording stops | 1.3 s |
+
+The whole app peaked at 5.7 GB of memory.
 
 ## Testing
 

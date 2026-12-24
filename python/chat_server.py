@@ -35,6 +35,12 @@ def main() -> None:
     token = os.environ.pop("ASSISTANT_TOKEN")
     mx.set_cache_limit(common.MLX_CACHE_LIMIT)
 
+    class Server(ThreadingHTTPServer):
+        def handle_error(self, *args: object) -> None:
+            # The app hangs up to stop an answer, which is nothing to report.
+            if not isinstance(sys.exception(), ConnectionError):
+                super().handle_error(*args)
+
     class Handler(server.APIHandler):
         def allowed(self) -> bool:
             given = self.headers.get("Authorization", "")
@@ -58,7 +64,7 @@ def main() -> None:
         def handler(*args: object, **kwargs: object) -> Handler:
             return Handler(response_generator, *args, **kwargs)
 
-        httpd = ThreadingHTTPServer((host, port), handler)
+        httpd = Server((host, port), handler)
         common.send(messages, event="listening", port=httpd.server_address[1])
         httpd.serve_forever()
 
@@ -91,7 +97,7 @@ def main() -> None:
         # Reuses what was already read of a chat, so only new text is read. The
         # size leaves room for a second chat and for writing titles.
         "--prompt-cache-size", "4",
-        "--prompt-cache-bytes", "1GB",
+        "--prompt-cache-bytes", "512MB",
         "--prefill-step-size", "512",
         "--log-level", "WARNING",
     ]  # fmt: skip

@@ -32,19 +32,19 @@ export default function MicButton() {
         if (event.button !== 0) return;
         // Tells us about the release even if the pointer has moved away.
         event.currentTarget.setPointerCapture(event.pointerId);
-        press();
+        press(event.timeStamp);
       }}
-      onPointerUp={release}
+      onPointerUp={(event) => release(event.timeStamp)}
       onPointerCancel={interrupt}
       onKeyDown={(event) => {
         if (!isPressKey(event.key)) return;
         event.preventDefault();
-        if (!event.repeat) press();
+        if (!event.repeat) press(event.timeStamp);
       }}
       onKeyUp={(event) => {
         if (!isPressKey(event.key)) return;
         event.preventDefault();
-        release();
+        release(event.timeStamp);
       }}
       className={clsx(
         "flex h-7 min-w-7 shrink-0 items-center justify-center rounded-[8px] transition-[background-color,color,scale] duration-150 active:scale-[0.94] disabled:opacity-60",

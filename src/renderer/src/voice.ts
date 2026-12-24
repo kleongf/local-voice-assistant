@@ -39,17 +39,22 @@ export function registerTextBox(box: TextBox): () => void {
   };
 }
 
-export function press(): void {
+/**
+ * The times are when the keys and buttons moved, not when we got to hear of
+ * it. Opening the microphone can hold things up, and would turn clicks into
+ * holds.
+ */
+export function press(at: number): void {
   if (get().phase === "transcribing") return;
   if (useStore.getState().status.speech.state !== "ready") {
     toast("The speech model isn’t ready yet.");
     return;
   }
-  act(button.press(performance.now()));
+  act(button.press(at));
 }
 
-export function release(): void {
-  act(button.release(performance.now()));
+export function release(at: number): void {
+  act(button.release(at));
 }
 
 export function interrupt(): void {
