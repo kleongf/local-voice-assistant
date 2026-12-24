@@ -7,6 +7,12 @@ A small Electron desktop app for coding, questions, and math that runs its model
 
 [PLAN.md](PLAN.md) explains the design and why the smaller Qwen was chosen.
 
+## Workspaces and files
+
+Group chats into a workspace to give them shared instructions and files. Attach files to a single message with the paperclip, by dropping them on the text box, or by pasting. PDFs, Word documents, and text or code files work. Scans and pictures do not.
+
+Short files are read in full. Long ones are searched for the words in your question, and the answer says when only parts were read.
+
 ## Keyboard
 
 | Keys | What they do |

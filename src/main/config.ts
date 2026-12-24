@@ -5,13 +5,19 @@ export const SYSTEM_PROMPT = `You are a helpful assistant running privately on t
 - Write math in LaTeX: $x^2$ inside a sentence, and $$ on separate lines around a displayed equation.
 - For math, check the result before you give it.
 - When the user asks for a document, web page, or other file to keep, make it with write_file. Then say in one sentence what you made, without repeating its contents. Answer everything else, including short code examples, in the chat.
-- You cannot browse the web, open the user's own files, or run code. If you are not sure about something, say so.`;
+- You can read the text of files the user shares here. You cannot browse the web, run code, or open anything else. If you are not sure about something, say so.`;
 
 /**
  * How much of a chat the model is given. An M2 Air reads about 175 tokens per
  * second, so a longer chat would mean a long wait whenever it is read afresh.
  */
 export const HISTORY_TOKENS = 8_000;
+
+/** How much of the files sent with a message goes in front of it. */
+export const QUESTION_FILE_TOKENS = 3000;
+
+/** The same for a message without new files, taken from long or earlier ones. */
+export const SEARCH_TOKENS = 1500;
 
 /** From the Qwen3.5 model card, except for the presence penalty. The card
  * suggests 1.5 for general chat, but code has to repeat names. */

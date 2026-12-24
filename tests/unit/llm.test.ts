@@ -1,36 +1,26 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Message } from "@shared/types";
 import { afterEach, describe, expect, test } from "vitest";
 import {
-  buildPrompt,
+  buildPrompt as buildWithSystem,
   cleanTitle,
+  type HistoryMessage,
   readLines,
   streamAnswer,
   titleFromMessage,
 } from "../../src/main/llm";
 
-function chat(...contents: string[]): Message[] {
-  return contents.map((content, index) => ({
-    id: String(index),
-    chatId: "chat",
-    role: index % 2 ? "assistant" : "user",
-    content,
-    thinking: "secret thoughts",
-    thinkingMs: 0,
-    steps: [],
-    status: "done",
-    error: null,
-    trimmed: false,
-    createdAt: 0,
-  }));
+function chat(...contents: string[]): HistoryMessage[] {
+  return contents.map((content, index) => ({ role: index % 2 ? "assistant" : "user", content }));
 }
 
+const buildPrompt = (history: HistoryMessage[], limit?: number) =>
+  buildWithSystem("system", history, limit);
+
 describe("buildPrompt", () => {
-  test("includes the whole chat when it fits, without the thinking", () => {
+  test("includes the whole chat when it fits", () => {
     const { messages, trimmed } = buildPrompt(chat("one", "two", "three"));
     expect(messages.map(({ role }) => role)).toEqual(["system", "user", "assistant", "user"]);
-    expect(JSON.stringify(messages)).not.toContain("secret");
     expect(trimmed).toBe(false);
   });
 
@@ -46,11 +36,19 @@ describe("buildPrompt", () => {
     expect(trimmed).toBe(true);
   });
 
+  test("a long system prompt is never cut, and leaves less room for the chat", () => {
+    const history = chat("a".repeat(900), "b".repeat(900), "c");
+    const { messages, trimmed } = buildWithSystem("s".repeat(1500), history, 1000);
+    expect(messages.map(({ content }) => content[0])).toEqual(["s", "c"]);
+    expect(trimmed).toBe(true);
+  });
+
   test("names the files when the messages that made them are left out", () => {
     const system = (limit: number) =>
-      buildPrompt(chat("a".repeat(3000), "b", "c"), limit, ["plan.md"]).messages[0]!.content;
+      buildWithSystem("system", chat("a".repeat(3000), "b", "c"), limit, ["plan.md"]).messages[0]!
+        .content;
     expect(system(100_000)).not.toContain("plan.md");
-    expect(system(1500)).toContain("plan.md");
+    expect(system(1000)).toContain("plan.md");
   });
 
   test("a growing chat stays in the limit and rarely changes its start", () => {

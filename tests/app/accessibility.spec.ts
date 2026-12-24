@@ -44,7 +44,40 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.page.getByRole("menuitem", { name: "Delete" }).click();
     await expect(app.page.getByRole("alertdialog")).toBeVisible();
     await check("dialog");
-    await app.page.getByRole("button", { name: "Delete" }).click();
+    await app.page.getByRole("button", { name: "Cancel" }).click();
+
+    await app.page.getByRole("button", { name: "New workspace" }).click();
+    await app.page.getByRole("textbox", { name: "Workspace name" }).fill("Sailing course");
+    await app.page
+      .getByRole("textbox", { name: "Instructions" })
+      .fill("I’m studying for the coastal skipper exam. Use metric units.");
+    const files = app.page.locator("main input[type=file]");
+    await files.setInputFiles(["tests/files/harbour.pdf", "package-lock.json"]);
+    await expect(app.page.getByText("Searched when you ask")).toBeVisible();
+    await check("workspace");
+    await app.page.getByRole("button", { name: "New chat here" }).click();
+    await files.setInputFiles("tests/files/garden.docx");
+    await expect(app.page.locator("[aria-busy=false]")).toBeVisible();
+    await app.send("When do I plant the tulips?");
+    await expect(app.page.getByText(/^Read garden/)).toBeVisible();
+    await files.setInputFiles("tests/files/harbour.pdf");
+    await expect(app.page.getByRole("button", { name: "Remove harbour.pdf" })).toBeVisible();
+    await expect(app.page.locator("[aria-busy=true]")).toHaveCount(0);
+    await check("workspace chat");
+    await app.chat("Pretend title").first().hover();
+    await app.page.getByRole("button", { name: "Options for Pretend title" }).first().click();
+    await app.page.getByRole("menuitem", { name: "Move to" }).hover();
+    await expect(app.page.getByRole("menu")).toHaveCount(2);
+    await check("move menu");
+    await app.page.keyboard.press("Escape");
+    await app.page.keyboard.press("Escape");
+    await app.chat("Pretend title").first().hover();
+    await app.page.getByRole("button", { name: "Options for Pretend title" }).first().click();
+    await app.page.getByRole("menuitem", { name: "Archive" }).click();
+    await app.chat("Archived chats").click();
+    await check("archive");
+
+    await app.page.getByRole("button", { name: "New chat", exact: true }).click();
 
     await app.page.setViewportSize({ width: 1280, height: 760 });
     await app.send("make notes");

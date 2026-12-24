@@ -1,6 +1,24 @@
-import type { AnswerOptions, Chat, ChatWithMessages, Message, ToolStep } from "@shared/types";
+import type {
+  AnswerOptions,
+  Chat,
+  ChatWithMessages,
+  FileUse,
+  Message,
+  NewMessage,
+  ToolStep,
+  Workspace,
+} from "@shared/types";
+import { fitsWhole } from "@shared/files";
 import type { Artifacts } from "./artifacts";
-import { MAX_TOOL_ROUNDS, SAVE_EVERY_MS, SHOW_EVERY_MS, SHOW_READING_FROM_TOKENS } from "./config";
+import {
+  HISTORY_TOKENS,
+  MAX_TOOL_ROUNDS,
+  SAVE_EVERY_MS,
+  SHOW_EVERY_MS,
+  SHOW_READING_FROM_TOKENS,
+  SYSTEM_PROMPT,
+} from "./config";
+import { buildSystemPrompt, filesForQuestion } from "./context";
 import type { ChatStore } from "./db";
 import {
   buildPrompt,
@@ -24,6 +42,7 @@ interface Job {
 interface Events {
   onMessage: (message: Message) => void;
   onChats: (chats: Chat[]) => void;
+  onWorkspaces: (workspaces: Workspace[]) => void;
   log: (line: string) => void;
 }
 
@@ -44,12 +63,12 @@ export class Assistant {
     private readonly events: Events,
   ) {}
 
-  send(chatId: string | null, text: string, options: AnswerOptions): ChatWithMessages {
-    const content = text.trim();
+  send(chatId: string | null, message: NewMessage, options: AnswerOptions): ChatWithMessages {
+    const content = message.text.trim();
     if (!content) throw new Error("The message is empty.");
     if (chatId) this.requireIdle(chatId);
-    const id = chatId ?? this.store.createChat(titleFromMessage(content)).id;
-    this.store.addMessage(id, "user", content, "done");
+    const id = chatId ?? this.store.createChat(titleFromMessage(content), message.workspaceId).id;
+    this.store.addMessage(id, "user", content, "done", message.fileIds);
     this.store.saveDraft(id, "");
     return this.enqueue(id, options);
   }
@@ -126,10 +145,9 @@ export class Assistant {
     try {
       const server = await this.getServer(abort.signal);
       abort.signal.throwIfAborted();
-      const history = this.store.getMessages(job.chatId).filter((m) => m.id !== message.id);
-      const files = this.store.listArtifacts(job.chatId).map(({ name }) => name);
-      const prompt = buildPrompt(history, undefined, files);
+      const prompt = this.buildPrompt(job);
       message.trimmed = prompt.trimmed;
+      message.sources = prompt.sources;
       message.status = "streaming";
       this.save(message);
       for (let round = 0; ; round++) {
@@ -215,7 +233,7 @@ export class Assistant {
         if (message.thinking.length > thinkingBefore) message.thinking += "\n\n";
       }
       this.finish(job, "done");
-      return history.length === 1 && message.content !== "";
+      return prompt.isFirst && message.content !== "";
     } catch (error) {
       if (this.closed) return false;
       if (abort.signal.aborted) {
@@ -229,6 +247,52 @@ export class Assistant {
       }
       return false;
     }
+  }
+
+  /** Collects what the model reads, and picks passages from files for it. */
+  private buildPrompt(job: Job): {
+    messages: PromptMessage[];
+    trimmed: boolean;
+    sources: FileUse[];
+    isFirst: boolean;
+  } {
+    const { store } = this;
+    const chat = store.getChat(job.chatId)!;
+    const workspace = chat.workspaceId === null ? null : store.getWorkspace(chat.workspaceId);
+    const system = buildSystemPrompt(store, workspace);
+    const saved = store.getMessages(job.chatId).filter(({ id }) => id !== job.message.id);
+    const question = saved.at(-1)!;
+    const whole = fitsWhole(workspace?.files ?? []);
+    const others = [
+      ...saved.slice(0, -1).flatMap(({ files }) => files),
+      ...(workspace?.files ?? []).filter(({ id }) => !whole.has(id)),
+    ];
+
+    // When answering again, the files are chosen again too.
+    const history = store.getHistory(job.chatId).filter(({ id }) => id !== job.message.id);
+    const newest = history.at(-1)!;
+    newest.content = question.content;
+    const made = store.listArtifacts(job.chatId).map(({ name }) => name);
+    let prompt = buildPrompt(system, history, HISTORY_TOKENS, made);
+    let sources: FileUse[] = [];
+    // The files can push old messages out, along with passages that were in
+    // them. In that case, choose once more, knowing what is really left.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const before = prompt.messages.length;
+      const seen = prompt.messages.map(({ content }) => content).join("\n");
+      const files = filesForQuestion(store, {
+        text: question.content,
+        attached: question.files,
+        others,
+        seen: seen.replace(newest.content, () => ""),
+      });
+      newest.content = files.context ? `${files.context}\n\n${question.content}` : question.content;
+      store.saveContext(question.id, files.context);
+      sources = files.uses;
+      prompt = buildPrompt(system, history, HISTORY_TOKENS, made);
+      if (prompt.messages.length === before) break;
+    }
+    return { ...prompt, sources, isFirst: history.length === 1 };
   }
 
   private save(message: Message): void {
@@ -273,7 +337,7 @@ export class Assistant {
     if (this.jobs.length > 0) return;
     await this.inBackground(
       1,
-      [...buildPrompt([]).messages, { role: "user", content: "Hi" }],
+      [...buildPrompt(SYSTEM_PROMPT, []).messages, { role: "user", content: "Hi" }],
       TOOLS,
     );
   }
@@ -302,6 +366,10 @@ export class Assistant {
       clearTimeout(timer);
       if (this.background === abort) this.background = null;
     }
+  }
+
+  workspacesChanged(): void {
+    this.events.onWorkspaces(this.store.listWorkspaces());
   }
 
   chatsChanged(): void {

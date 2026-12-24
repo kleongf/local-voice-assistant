@@ -1,5 +1,5 @@
-import type { Message, ToolStep } from "@shared/types";
-import { HISTORY_TOKENS, MAX_ANSWER_TOKENS, SAMPLING, SYSTEM_PROMPT } from "./config";
+import type { ToolStep } from "@shared/types";
+import { HISTORY_TOKENS, MAX_ANSWER_TOKENS, SAMPLING } from "./config";
 import { type ToolCall, TOOLS } from "./tools";
 
 export const MODEL_STOPPED =
@@ -15,6 +15,11 @@ export interface PromptMessage {
   reasoning_content?: string;
   tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
   tool_call_id?: string;
+}
+
+/** A saved message, with what the model did while writing it. */
+export interface HistoryMessage extends Pick<PromptMessage, "role" | "content"> {
+  steps?: ToolStep[];
 }
 
 export interface ChatServer {
@@ -70,7 +75,7 @@ export function roundPrompt(
 }
 
 /** A saved message the way the model first wrote or read it. */
-function messagePrompt({ role, content, steps }: Message): PromptMessage[] {
+function messagePrompt({ role, content, steps = [] }: HistoryMessage): PromptMessage[] {
   const prompt: PromptMessage[] = [];
   let from = 0;
   for (const round of new Set(steps.map((step) => step.round))) {
@@ -100,9 +105,13 @@ function promptTokens(prompt: PromptMessage[]): number {
  * starts the same way. So a chat that outgrows the limit is cut to half of it
  * at once, and then keeps the same start for many messages. The model may then
  * have forgotten files it made, so it is told their names.
+ *
+ * What the system prompt and the tools take comes off the limit first. They are
+ * never cut.
  */
 export function buildPrompt(
-  history: Message[],
+  system: string,
+  history: HistoryMessage[],
   limit = HISTORY_TOKENS,
   fileNames: string[] = [],
 ): { messages: PromptMessage[]; trimmed: boolean } {
@@ -110,13 +119,14 @@ export function buildPrompt(
     .map((message) => ({ role: message.role, prompt: messagePrompt(message) }))
     .filter(({ prompt }) => prompt.length > 0);
   const sizes = usable.map(({ prompt }) => promptTokens(prompt));
-  let used = estimateTokens(SYSTEM_PROMPT + JSON.stringify(TOOLS));
+  const room = Math.max(limit - estimateTokens(system + JSON.stringify(TOOLS)), 0);
+  let used = 0;
   let start = 0;
   sizes.forEach((size, index) => {
     used += size;
-    if (used <= limit) return;
+    if (used <= room) return;
     // The newest message always goes in, whatever its length.
-    while (start < index && used > limit / 2) used -= sizes[start++]!;
+    while (start < index && used > room / 2) used -= sizes[start++]!;
   });
   // A conversation should not open with an answer to a missing question.
   while (start < usable.length - 1 && usable[start]!.role === "assistant") start++;
@@ -124,7 +134,7 @@ export function buildPrompt(
     start > 0 && fileNames.length ? `\n- Files you made in this chat: ${fileNames.join(", ")}` : "";
   return {
     messages: [
-      { role: "system", content: SYSTEM_PROMPT + files },
+      { role: "system", content: system + files },
       ...usable.slice(start).flatMap(({ prompt }) => prompt),
     ],
     trimmed: start > 0,

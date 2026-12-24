@@ -74,6 +74,8 @@ class Handler(BaseHTTPRequestHandler):
         elif "show formatting" in text:
             answer = FORMATTED
             pause = 0.002
+        elif "show instructions" in text:
+            answer = messages[0]["content"]
         elif "count messages" in text:
             answer = f"I can see {len(messages) - 1} messages."
         elif "answer slowly" in text:

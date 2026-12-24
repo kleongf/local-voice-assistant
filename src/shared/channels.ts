@@ -7,7 +7,15 @@ export const REQUESTS = [
   "openChat",
   "renameChat",
   "deleteChat",
+  "archiveChat",
+  "moveChat",
   "saveDraft",
+  "listWorkspaces",
+  "createWorkspace",
+  "updateWorkspace",
+  "deleteWorkspace",
+  "addFile",
+  "removeFile",
   "sendMessage",
   "answerAgain",
   "stopAnswer",
@@ -23,6 +31,7 @@ export type Request = (typeof REQUESTS)[number];
 export const EVENTS = {
   status: "event:status",
   chats: "event:chats",
+  workspaces: "event:workspaces",
   message: "event:message",
   artifacts: "event:artifacts",
 } as const;
