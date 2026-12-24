@@ -1,0 +1,4 @@
+{
+  "chat": { "repo": "mlx-community/Qwen3.5-9B-MLX-4bit", "revision": "main" },
+  "speech": { "repo": "mlx-community/parakeet-tdt-0.6b-v3", "revision": "main" }
+}

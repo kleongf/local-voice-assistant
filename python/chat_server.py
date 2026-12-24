@@ -1,0 +1,95 @@
+"""Run the mlx_lm server for the desktop app.
+
+This is the stock server with three changes:
+
+* It listens on a free port and reports the number, so nothing can clash.
+* It only answers requests that carry the token the app generated. Without
+  that, any web page open in a browser could send prompts to it.
+* It exits when the app does, even if the app crashed.
+"""
+
+import hmac
+import os
+import sys
+import threading
+from http.server import ThreadingHTTPServer
+
+from mlx_lm import server
+
+import common
+
+
+def exit_when_stdin_closes() -> None:
+    def wait() -> None:
+        while sys.stdin.buffer.read(4096):
+            pass
+        os._exit(0)
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
+def main() -> None:
+    messages = common.claim_stdout()
+    exit_when_stdin_closes()
+    token = os.environ.pop("ASSISTANT_TOKEN")
+
+    class Handler(server.APIHandler):
+        def allowed(self) -> bool:
+            given = self.headers.get("Authorization", "")
+            if hmac.compare_digest(given.encode(), f"Bearer {token}".encode()):
+                return True
+            self.send_error(401)
+            return False
+
+        def do_GET(self) -> None:
+            if self.allowed():
+                super().do_GET()
+
+        def do_POST(self) -> None:
+            if self.allowed():
+                super().do_POST()
+
+        def do_OPTIONS(self) -> None:
+            self.send_error(405)
+
+    def serve(host: str, port: int, response_generator: object) -> None:
+        def handler(*args: object, **kwargs: object) -> Handler:
+            return Handler(response_generator, *args, **kwargs)
+
+        httpd = ThreadingHTTPServer((host, port), handler)
+        common.send(messages, event="listening", port=httpd.server_address[1])
+        httpd.serve_forever()
+
+    load_default = server.ModelProvider.load_default
+
+    def load_and_report(self: server.ModelProvider) -> None:
+        try:
+            load_default(self)
+        except Exception as error:
+            common.send(messages, event="error", message=str(error))
+            raise
+        common.send(messages, event="ready")
+
+    server.ModelProvider.load_default = load_and_report
+    server._run_http_server = serve
+
+    try:
+        path = common.model_path("chat")
+    except Exception as error:
+        common.send(messages, event="error", message=str(error))
+        sys.exit(1)
+
+    sys.argv = [
+        "mlx_lm.server",
+        "--model", path,
+        "--host", "127.0.0.1",
+        "--port", "0",
+        "--allowed-origins", "none",
+        "--prompt-cache-size", "2",
+        "--log-level", "WARNING",
+    ]  # fmt: skip
+    server.main()
+
+
+if __name__ == "__main__":
+    main()
