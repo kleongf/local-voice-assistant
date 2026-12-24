@@ -40,6 +40,9 @@ def transcribe(model: object, samples: np.ndarray) -> str:
 def main() -> None:
     messages = common.claim_stdout()
     stdin = sys.stdin.buffer
+    # Set before loading: the file holds 32-bit weights, which are halved in
+    # size as they load, and the leftovers should not be kept.
+    mx.set_cache_limit(common.MLX_CACHE_LIMIT)
     try:
         model = from_pretrained(common.model_path("speech"))
         if model.preprocessor_config.sample_rate != SAMPLE_RATE:

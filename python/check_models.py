@@ -216,7 +216,10 @@ def main() -> None:
     swap_before = swap_written()
 
     started = time.perf_counter()
-    chat, speech = Chat(), Speech()
+    # Load one after the other, so their loading peaks do not add up.
+    speech = Speech()
+    speech.process.read("ready")
+    chat = Chat()
     peak = 0.0
     finished = threading.Event()
 
@@ -230,10 +233,14 @@ def main() -> None:
             )
 
     try:
-        chat.server.read("ready")
-        speech.process.read("ready")
-        details["seconds to load both"] = round(time.perf_counter() - started, 1)
         threading.Thread(target=watch_memory, daemon=True).start()
+        chat.server.read("ready")
+        details["seconds to load both"] = round(time.perf_counter() - started, 1)
+        details["GB after loading"] = {
+            "chat": round(memory_used(chat.server.process.pid), 2),
+            "speech": round(memory_used(speech.process.process.pid), 2),
+            "new swap": round(swap_written() - swap_before, 2),
+        }
 
         print("Loaded. Asking questions...", flush=True)
         chat.ask("Say hello.", max_tokens=10)

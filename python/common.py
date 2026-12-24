@@ -14,6 +14,9 @@ MODELS: dict[str, dict[str, str]] = json.loads(
     (Path(__file__).parent / "models.json").read_text()
 )
 
+# MLX keeps freed memory for reuse. On a 16 GB Mac, other apps need it more.
+MLX_CACHE_LIMIT = 256 * 1024**2
+
 DOWNLOAD_PATTERNS = ["*.json", "*.jinja", "*.safetensors", "*.txt", "*.model"]
 
 

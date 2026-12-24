@@ -14,6 +14,7 @@ import sys
 import threading
 from http.server import ThreadingHTTPServer
 
+import mlx.core as mx
 from mlx_lm import server
 
 import common
@@ -32,6 +33,7 @@ def main() -> None:
     messages = common.claim_stdout()
     exit_when_stdin_closes()
     token = os.environ.pop("ASSISTANT_TOKEN")
+    mx.set_cache_limit(common.MLX_CACHE_LIMIT)
 
     class Handler(server.APIHandler):
         def allowed(self) -> bool:
@@ -86,6 +88,7 @@ def main() -> None:
         "--port", "0",
         "--allowed-origins", "none",
         "--prompt-cache-size", "2",
+        "--prefill-step-size", "512",
         "--log-level", "WARNING",
     ]  # fmt: skip
     server.main()
