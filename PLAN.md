@@ -15,10 +15,10 @@ A Mac desktop app built with Electron: a sidebar of saved chats, the open conver
 
 **Not in version 1:** spoken replies, wake words, image input, running code, reading your files, facts remembered from one chat to another, automatic updates, and distribution to other people.
 
-## Assumptions to confirm
+## Target Mac
 
-- **It runs on an Apple Silicon Mac.** The linked MacBook Air is arm64. MLX, the framework used here, targets that hardware.
-- **The Mac has at least 16 GB of memory.** I have not been able to check this. The chat model alone is about 6 GB, so 8 GB is not realistic.
+- **Apple Silicon MacBook Air.** MLX, the framework used here, targets that hardware.
+- **16 GB of memory,** confirmed by Kevin. That should fit Qwen3.5-9B, but without much room to spare, so milestone 1 measures it first.
 
 ## Design
 
@@ -138,7 +138,7 @@ The database is `chats.db` in the app's data folder, `~/Library/Application Supp
 | Parakeet | 1 to 2.5 GB | Estimate from 0.6B parameters at 16-bit or 32-bit |
 | Electron, Python, and conversation cache | 1.5 to 2.5 GB | Estimate |
 
-That is roughly 8.5 to 11 GB while running. It should fit in 16 GB, but tightly alongside a heavy browser or IDE. Limit the server with `--prompt-cache-size 2`. If memory is tight, load Parakeet only when the mic is used.
+That is roughly 8.5 to 11 GB while running. On this 16 GB Mac, that leaves about 5 to 7.5 GB for macOS and everything else, so a heavy browser or IDE could make it tight. Limit the server with `--prompt-cache-size 2`. If memory is tight, load Parakeet only when the mic is used.
 
 ## Project layout
 
