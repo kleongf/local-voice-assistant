@@ -19,6 +19,11 @@ let calls: Call[];
 let shown: Message[];
 
 const quick = { thinking: false };
+const say = (text: string, workspaceId: string | null = null, fileIds: string[] = []) => ({
+  text,
+  workspaceId,
+  fileIds,
+});
 
 beforeEach(() => {
   calls = [];
@@ -39,6 +44,7 @@ beforeEach(() => {
   assistant = new Assistant(store, () => Promise.resolve({ port: 1, token: "" }), {
     onMessage: (message) => shown.push(message),
     onChats: () => {},
+    onWorkspaces: () => {},
     log: () => {},
   });
 });
@@ -58,7 +64,7 @@ const last = (chatId: string) => store.getMessages(chatId).at(-1)!;
 
 describe("Assistant", () => {
   test("answers, saves, and then names a new chat", async () => {
-    const { chat } = assistant.send(null, "  What is 2+2?  ", quick);
+    const { chat } = assistant.send(null, say("  What is 2+2?  "), quick);
     expect(chat).toMatchObject({ title: "What is 2+2?", busy: true });
     const answer = await call(0);
     expect(answer.prompt.at(-1)).toEqual({ role: "user", content: "What is 2+2?" });
@@ -74,20 +80,20 @@ describe("Assistant", () => {
   });
 
   test("a new message goes ahead of a title that is still being written", async () => {
-    const { chat } = assistant.send(null, "one", quick);
+    const { chat } = assistant.send(null, say("one"), quick);
     (await call(0)).say("answer");
     calls[0]!.finish();
     await call(1);
-    assistant.send(chat.id, "two", quick);
+    assistant.send(chat.id, say("two"), quick);
     const second = await call(2);
     expect(second.prompt.map(({ content }) => content).slice(1)).toEqual(["one", "answer", "two"]);
     expect(store.getChat(chat.id)!.title).toBe("one");
   });
 
   test("works on one chat at a time, and a waiting one can be stopped", async () => {
-    const first = assistant.send(null, "first", quick).chat.id;
-    const second = assistant.send(null, "second", quick).chat.id;
-    const third = assistant.send(null, "third", quick).chat.id;
+    const first = assistant.send(null, say("first"), quick).chat.id;
+    const second = assistant.send(null, say("second"), quick).chat.id;
+    const third = assistant.send(null, say("third"), quick).chat.id;
     const answer = await call(0);
     answer.say("partial");
     expect(calls).toHaveLength(1);
@@ -100,17 +106,17 @@ describe("Assistant", () => {
   });
 
   test("refuses a second message while a chat is being answered", async () => {
-    const { chat } = assistant.send(null, "one", quick);
+    const { chat } = assistant.send(null, say("one"), quick);
     await call(0);
-    expect(() => assistant.send(chat.id, "two", quick)).toThrow("still being answered");
+    expect(() => assistant.send(chat.id, say("two"), quick)).toThrow("still being answered");
     expect(() => assistant.answerAgain(chat.id, quick)).toThrow("still being answered");
-    expect(() => assistant.send("missing", "two", quick)).toThrow("no longer exists");
-    expect(() => assistant.send(null, " \n", quick)).toThrow("empty");
+    expect(() => assistant.send("missing", say("two"), quick)).toThrow("no longer exists");
+    expect(() => assistant.send(null, say(" \n"), quick)).toThrow("empty");
     expect(store.getMessages(chat.id)).toHaveLength(2);
   });
 
   test("answering again replaces the last answer", async () => {
-    const { chat } = assistant.send(null, "one", quick);
+    const { chat } = assistant.send(null, say("one"), quick);
     (await call(0)).fail(new TypeError("terminated"));
     await vi.waitFor(() => expect(last(chat.id).status).toBe("error"));
     expect(last(chat.id).error).toContain("It is restarting");
@@ -125,8 +131,8 @@ describe("Assistant", () => {
   });
 
   test("deleting a chat stops its answer, and the next one goes on", async () => {
-    const first = assistant.send(null, "first", quick).chat.id;
-    assistant.send(null, "second", quick);
+    const first = assistant.send(null, say("first"), quick).chat.id;
+    assistant.send(null, say("second"), quick);
     await call(0);
     assistant.delete(first);
     expect(store.getChat(first)).toBeNull();
@@ -134,9 +140,94 @@ describe("Assistant", () => {
   });
 
   test("closing keeps the answer so far", async () => {
-    const { chat } = assistant.send(null, "one", quick);
+    const { chat } = assistant.send(null, say("one"), quick);
     (await call(0)).say("so far");
     assistant.close();
     expect(last(chat.id)).toMatchObject({ content: "so far", status: "stopped" });
+  });
+
+  test("a workspace's instructions and short files start each of its chats", async () => {
+    const { id } = store.createWorkspace("Boats");
+    store.updateWorkspace(id, { instructions: "Answer like a pirate." });
+    store.addFile(id, "crew.txt", 1, "The captain is Ada.");
+    const long = store.addFile(id, "log.txt", 1, `${"Nothing happened. ".repeat(900)}`);
+    const inside = assistant.send(null, say("Who leads?", id), quick).chat;
+    expect(inside.workspaceId).toBe(id);
+    const system = (await call(0)).prompt[0]!.content;
+    expect(system).toContain("Answer like a pirate.");
+    expect(system).toContain('<file name="crew.txt">\nThe captain is Ada.\n</file>');
+    expect(system).toContain("too long to include: “log.txt”");
+    expect(system).not.toContain(store.getFileText(long.id).trim());
+    assistant.stop(inside.id);
+
+    assistant.send(null, say("Who leads?"), quick);
+    expect((await call(1)).prompt[0]!.content).not.toContain("pirate");
+  });
+
+  test("a short attached file is read whole, once", async () => {
+    const file = store.addFile(null, "crew.txt", 1, "The captain is Ada.");
+    const { chat, messages } = assistant.send(null, say("Who leads?", null, [file.id]), quick);
+    expect(messages[0]!.files).toEqual([file]);
+    const first = await call(0);
+    const asked = '<file name="crew.txt">\nThe captain is Ada.\n</file>\n\nWho leads?';
+    expect(first.prompt.at(-1)!.content).toBe(asked);
+    expect(last(chat.id).sources).toEqual([{ name: "crew.txt", part: false }]);
+    first.say("Ada");
+    first.finish();
+    (await call(1)).finish();
+    // Same start as before, so that the model server can reuse its work, and
+    // nothing given twice.
+    assistant.send(chat.id, say("Is the captain Ada?"), quick);
+    const second = await call(2);
+    expect(second.prompt.slice(1).map(({ content }) => content)).toEqual([
+      asked,
+      "Ada",
+      "Is the captain Ada?",
+    ]);
+    expect(last(chat.id).sources).toEqual([]);
+  });
+
+  test("a long file is searched for each question, within a limit", async () => {
+    const filler = (n: number) => `Paragraph ${n}. ${"The weather was mild that day. ".repeat(20)}`;
+    const parts = Array.from({ length: 200 }, (_, n) => filler(n));
+    parts[120] = "Mooring a sailboat costs 42 crowns per night.";
+    parts[160] = "The lighthouse keeper is called Ada.";
+    const file = store.addFile(null, "handbook.txt", 1, parts.join("\n\n"));
+    const { chat } = assistant.send(
+      null,
+      say("What does mooring a sailboat cost?", null, [file.id]),
+      quick,
+    );
+    const first = await call(0);
+    const content = first.prompt.at(-1)!.content;
+    expect(content).toContain('<file name="handbook.txt" showing="excerpts only">\nParagraph 0.');
+    expect(content).toContain("42 crowns");
+    expect(content).not.toContain("Ada");
+    expect(content.length / 3).toBeLessThan(3200);
+    expect(last(chat.id).sources).toEqual([{ name: "handbook.txt", part: true }]);
+    first.say("42");
+    first.finish();
+    (await call(1)).finish();
+
+    assistant.send(chat.id, say("Who is the lighthouse keeper?"), quick);
+    const second = await call(2);
+    expect(second.prompt.at(-1)!.content).toContain("called Ada");
+    second.say("Ada");
+    second.finish();
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+
+    assistant.answerAgain(chat.id, quick);
+    expect((await call(3)).prompt).toEqual(second.prompt);
+  });
+
+  test("a long file is read from the start when the question gives nothing to look for", async () => {
+    const text = Array.from({ length: 900 }, (_, n) => `Row ${n} of the table.`).join("\n");
+    const file = store.addFile(null, "table.txt", 1, text);
+    assistant.send(null, say("Summarize this", null, [file.id]), quick);
+    const { content } = (await call(0)).prompt.at(-1)!;
+    expect(content).toContain("Row 0 of");
+    expect(content).toContain("Row 100 of");
+    expect(content).not.toContain("Row 899 of");
+    expect(content).not.toContain("[…]");
   });
 });

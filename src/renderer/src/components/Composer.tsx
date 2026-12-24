@@ -1,10 +1,13 @@
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import clsx from "clsx";
-import { ArrowUp, Lightbulb, Square } from "lucide-react";
+import { ArrowUp, Lightbulb, Paperclip, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { toast } from "sonner";
 import { MICROPHONE_KEYS } from "../shortcuts";
-import { getDraft, saveDraft, setThinking, useStore } from "../store";
+import { attachFiles, detachFile, getDraft, saveDraft, setThinking, useStore } from "../store";
 import { press, registerTextBox, useVoice } from "../voice";
+import { DropArea, FilePicker } from "./FileInput";
+import FileChip from "./FileChip";
 import MicButton from "./MicButton";
 
 const SAVE_DRAFT_AFTER_MS = 400;
@@ -28,20 +31,33 @@ export default function Composer({ pane }: { pane: number }) {
     // second Enter sends it.
     if (phase === "recording" && !event.repeat) press();
     const answering = useStore.getState().messages.at(-1)?.status;
-    if (phase !== "idle" || answering === "waiting" || answering === "streaming") {
+    const { attachments, chatId } = useStore.getState();
+    const reading = attachments[chatId ?? ""]?.some(({ file }) => !file);
+    if (reading && phase === "idle") toast("Still reading your files. Try again in a moment.");
+    if (phase !== "idle" || reading || answering === "waiting" || answering === "streaming") {
       event.preventDefault();
     }
   };
 
   return (
-    <div className="mx-auto w-full max-w-180 px-5 pb-3">
+    <DropArea onFiles={attach} className="mx-auto w-full max-w-180 px-5 pb-3">
       <ComposerPrimitive.Root className="flex flex-col gap-1.5 rounded-[14px] border border-line bg-surface p-1.5 shadow-card transition-[border-color] duration-150 focus-within:border-line-strong">
+        <Attachments />
         <ComposerPrimitive.Input
           ref={input}
           autoFocus
           rows={1}
           maxRows={10}
           onKeyDown={onKeyDown}
+          // Pasted files are handled here instead.
+          addAttachmentOnPaste={false}
+          onPaste={(event) => {
+            const files = [...event.clipboardData.files];
+            // Text copied from an app such as Word comes with a picture of it.
+            if (!files.length || event.clipboardData.types.includes("text/plain")) return;
+            event.preventDefault();
+            attach(files);
+          }}
           aria-label="Message"
           placeholder={
             phase === "recording"
@@ -53,6 +69,14 @@ export default function Composer({ pane }: { pane: number }) {
           className="min-h-7 w-full resize-none bg-transparent px-2 py-1.5 text-[14px] leading-5 text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3"
         />
         <div className="flex items-center gap-1">
+          <FilePicker
+            onFiles={attach}
+            aria-label="Attach files"
+            title="Attach PDFs, Word documents, or text and code files"
+            className={clsx(roundButton, "text-ink-2 hover:bg-hover hover:text-ink")}
+          >
+            <Paperclip size={15} />
+          </FilePicker>
           <ThinkingToggle />
           <span className="flex-1" />
           <MicButton />
@@ -80,7 +104,28 @@ export default function Composer({ pane }: { pane: number }) {
         </div>
       </ComposerPrimitive.Root>
       <Shortcuts recording={phase === "recording"} />
-    </div>
+    </DropArea>
+  );
+}
+
+const attach = (files: File[]) => void attachFiles(files);
+
+const NONE: never[] = [];
+
+function Attachments() {
+  const attachments = useStore((state) => state.attachments[state.chatId ?? ""] ?? NONE);
+  if (!attachments.length) return null;
+  return (
+    <ul aria-label="Files to send" className="flex flex-wrap gap-1.5 px-1 pt-1">
+      {attachments.map((attachment) => (
+        <FileChip
+          key={attachment.key}
+          name={attachment.name}
+          reading={!attachment.file}
+          onRemove={() => detachFile(attachment)}
+        />
+      ))}
+    </ul>
   );
 }
 

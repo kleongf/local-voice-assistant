@@ -9,6 +9,36 @@ export interface Chat {
   updatedAt: number;
   /** An answer is being written, or is waiting its turn. */
   busy: boolean;
+  /** The workspace it belongs to, if any. */
+  workspaceId: string | null;
+  /** Kept, but out of the way. */
+  archived: boolean;
+}
+
+/** A file whose text the app has read. The file itself is not kept. */
+export interface FileInfo {
+  id: string;
+  name: string;
+  /** Of the original file, in bytes. */
+  size: number;
+  /** About how long its text is. */
+  tokens: number;
+}
+
+/** A group of chats that share instructions and files. */
+export interface Workspace {
+  id: string;
+  name: string;
+  instructions: string;
+  /** Oldest first. */
+  files: FileInfo[];
+  createdAt: number;
+}
+
+/** A file the model was given with a question, whole or in part. */
+export interface FileUse {
+  name: string;
+  part: boolean;
 }
 
 export interface Message {
@@ -16,6 +46,10 @@ export interface Message {
   chatId: string;
   role: "user" | "assistant";
   content: string;
+  /** Sent along with the message. */
+  files: FileInfo[];
+  /** For an answer, the files that the model was given for it. */
+  sources: FileUse[];
   /** The model's reasoning, shown in a section that folds away. */
   thinking: string;
   thinkingMs: number;
@@ -37,6 +71,14 @@ export interface SearchResult {
   chat: Chat;
   /** A short piece of the matching message, or empty for a title match. */
   snippet: string;
+}
+
+export interface NewMessage {
+  text: string;
+  /** From addFile. */
+  fileIds: string[];
+  /** Where a new chat goes. An existing chat stays where it is. */
+  workspaceId: string | null;
 }
 
 export interface AnswerOptions {
@@ -71,12 +113,26 @@ export interface AssistantApi {
   openChat(chatId: string): Promise<ChatWithMessages | null>;
   renameChat(chatId: string, title: string): Promise<void>;
   deleteChat(chatId: string): Promise<void>;
+  archiveChat(chatId: string, archived: boolean): Promise<void>;
+  /** With no workspace, puts the chat back in the main list. */
+  moveChat(chatId: string, workspaceId: string | null): Promise<void>;
   saveDraft(chatId: string, text: string): Promise<void>;
+
+  listWorkspaces(): Promise<Workspace[]>;
+  onWorkspacesChanged(listener: (workspaces: Workspace[]) => void): () => void;
+  createWorkspace(name: string): Promise<Workspace>;
+  updateWorkspace(id: string, changes: { name?: string; instructions?: string }): Promise<void>;
+  /** Its chats go back to the main list. */
+  deleteWorkspace(id: string): Promise<void>;
+
+  /** Reads a file for a workspace, or for a message that will be sent. */
+  addFile(workspaceId: string | null, name: string, bytes: Uint8Array): Promise<FileInfo>;
+  removeFile(fileId: string): Promise<void>;
 
   /** With no chat ID, starts a new chat. */
   sendMessage(
     chatId: string | null,
-    text: string,
+    message: NewMessage,
     options: AnswerOptions,
   ): Promise<ChatWithMessages>;
   /** Replaces the last answer with a new one. */

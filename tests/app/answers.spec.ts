@@ -138,7 +138,7 @@ test("thinking is optional, folds away, and is remembered", async ({ app }) => {
 test("the wait before a long answer shows progress", async ({ app }) => {
   await app.open();
   await app.send("read slowly");
-  await expect(app.page.getByText(/Reading the chat: [3-9]0%/)).toBeVisible();
+  await expect(app.page.getByText(/Reading: [3-9]0%/)).toBeVisible();
   await expect(app.answers.last()).toContainText("You said: read slowly");
 });
 

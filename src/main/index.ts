@@ -17,13 +17,22 @@ import { EVENTS, type Request } from "@shared/channels";
 import {
   type AppStatus,
   type AssistantApi,
+  type NewMessage,
   MAX_RECORDING_SECONDS,
   SAMPLE_RATE,
   type SetupState,
 } from "@shared/types";
+import {
+  MAX_FILE_BYTES,
+  MAX_FILE_TEXT,
+  MAX_FILES_PER_MESSAGE,
+  MAX_FILES_PER_WORKSPACE,
+  MAX_INSTRUCTIONS,
+} from "@shared/files";
 import { Assistant } from "./assistant";
 import { ChatStore } from "./db";
 import { ChatModel, SpeechModel } from "./models";
+import { readFileInBackground } from "./read-file";
 import { prepare, type SetupPaths } from "./setup";
 
 const APP_ORIGIN = "app://assistant";
@@ -165,6 +174,8 @@ function text(value: unknown, limit = 200): string {
 /** What the window sends is checked here, so its types are not assumed. */
 type Unchecked<Args extends unknown[]> = { [Index in keyof Args]: unknown };
 
+type Unvalidated<T> = { [Key in keyof T]: unknown };
+
 type Handlers = {
   [Name in Request]: (
     ...args: Unchecked<Parameters<AssistantApi[Name]>>
@@ -183,6 +194,7 @@ function main(): void {
   const assistant = new Assistant(store, (signal) => chat.server(signal), {
     onMessage: (message) => send(EVENTS.message, message),
     onChats: (chats) => send(EVENTS.chats, chats),
+    onWorkspaces: (workspaces) => send(EVENTS.workspaces, workspaces),
     log,
   });
 
@@ -213,6 +225,12 @@ function main(): void {
   const options = (value: unknown) => ({
     thinking: (value as { thinking?: unknown } | undefined)?.thinking === true,
   });
+  /** Null stands for the main list. */
+  const workspace = (id: unknown): string | null => {
+    if (id === null) return null;
+    if (!store.getWorkspace(text(id))) throw new Error("That workspace no longer exists.");
+    return id as string;
+  };
   const handlers: Handlers = {
     getStatus: status,
     retrySetup: startModels,
@@ -230,12 +248,71 @@ function main(): void {
     },
     deleteChat: (id) => assistant.delete(text(id)),
     saveDraft: (id, draft) => store.saveDraft(text(id), text(draft, MAX_MESSAGE_LENGTH)),
-    sendMessage: (id, message, chosen) =>
-      assistant.send(
+    archiveChat: (id, archived) => {
+      store.archiveChat(text(id), archived === true);
+      assistant.chatsChanged();
+    },
+    moveChat: (id, workspaceId) => {
+      store.moveChat(text(id), workspace(workspaceId));
+      assistant.chatsChanged();
+    },
+    listWorkspaces: () => store.listWorkspaces(),
+    createWorkspace: (name) => {
+      const created = store.createWorkspace(text(name, 100).trim() || "New workspace");
+      assistant.workspacesChanged();
+      return created;
+    },
+    updateWorkspace: (id, changes) => {
+      const { name, instructions } = (changes ?? {}) as Record<string, unknown>;
+      store.updateWorkspace(text(id), {
+        ...(name !== undefined && text(name, 100).trim() && { name: text(name, 100).trim() }),
+        ...(instructions !== undefined && { instructions: text(instructions, MAX_INSTRUCTIONS) }),
+      });
+      assistant.workspacesChanged();
+    },
+    deleteWorkspace: (id) => {
+      store.deleteWorkspace(text(id));
+      assistant.workspacesChanged();
+      assistant.chatsChanged();
+    },
+    addFile: async (id, name, bytes) => {
+      const workspaceId = workspace(id);
+      const fileName = text(name, 300);
+      if (!(bytes instanceof Uint8Array)) throw new Error("Invalid file.");
+      if (bytes.length > MAX_FILE_BYTES) throw new Error(`“${fileName}” is larger than 20 MB.`);
+      const content = await readFileInBackground(fileName, bytes);
+      if (content.length > MAX_FILE_TEXT) throw new Error(`“${fileName}” has too much text.`);
+      // Checked after reading, because several files can be read at once.
+      if (workspaceId !== null) {
+        const found = store.getWorkspace(workspaceId);
+        if (!found) throw new Error("That workspace no longer exists.");
+        if (found.files.length >= MAX_FILES_PER_WORKSPACE) {
+          throw new Error(`A workspace can hold ${MAX_FILES_PER_WORKSPACE} files.`);
+        }
+      }
+      const file = store.addFile(workspaceId, fileName, bytes.length, content);
+      if (workspaceId !== null) assistant.workspacesChanged();
+      return file;
+    },
+    removeFile: (id) => {
+      store.removeFile(text(id));
+      assistant.workspacesChanged();
+    },
+    sendMessage: (id, message, chosen) => {
+      const { text: content, fileIds, workspaceId } = message as Unvalidated<NewMessage>;
+      if (!Array.isArray(fileIds) || fileIds.length > MAX_FILES_PER_MESSAGE) {
+        throw new Error("Invalid files.");
+      }
+      return assistant.send(
         id === null ? null : text(id),
-        text(message, MAX_MESSAGE_LENGTH),
+        {
+          text: text(content, MAX_MESSAGE_LENGTH),
+          fileIds: fileIds.map((fileId) => text(fileId)),
+          workspaceId: workspace(workspaceId),
+        },
         options(chosen),
-      ),
+      );
+    },
     answerAgain: (id, chosen) => assistant.answerAgain(text(id), options(chosen)),
     stopAnswer: (id) => assistant.stop(text(id)),
     askForMicrophone: () =>

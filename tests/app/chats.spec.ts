@@ -36,7 +36,10 @@ test("chats, names, and drafts are there after a restart", async ({ app }) => {
   await app.close();
 
   await app.open();
-  await expect(app.page.getByRole("navigation").getByRole("heading")).toHaveText(["Today"]);
+  await expect(app.page.getByRole("navigation").getByRole("heading")).toHaveText([
+    "Workspaces",
+    "Today",
+  ]);
   await app.chat("Mountains").click();
   await expect(app.answers.last()).toContainText("You said: tell me about mountains");
   await expect(app.messageBox).toHaveValue("half a thought");

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import type { Chat, Message, SearchResult } from "@shared/types";
+import type { Chat, FileInfo, Message, SearchResult, Workspace } from "@shared/types";
+import { estimateTokens, type PromptMessage } from "./llm";
+import { splitIntoPassages } from "./passages";
 
 /**
  * Each entry upgrades the database by one version. Never edit an entry that
@@ -50,7 +52,64 @@ const MIGRATIONS = [
     INSERT INTO messages_fts (rowid, content) VALUES (new.rowid, new.content);
   END;
   `,
+  // Workspaces, archived chats, and files. Only the text of a file is kept, cut
+  // into passages that can be searched. A file belongs to a workspace, or to a
+  // message, or to nothing yet while its message is still being written.
+  `
+  CREATE TABLE workspaces (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    instructions TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  ) STRICT;
+
+  ALTER TABLE chats ADD COLUMN workspace_id TEXT REFERENCES workspaces (id) ON DELETE SET NULL;
+  ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX chats_by_workspace ON chats (workspace_id);
+
+  -- What the model was given along with a question.
+  ALTER TABLE messages ADD COLUMN context TEXT NOT NULL DEFAULT '';
+  ALTER TABLE messages ADD COLUMN sources TEXT NOT NULL DEFAULT '[]';
+
+  CREATE TABLE files (
+    rowid INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    tokens INTEGER NOT NULL,
+    workspace_id TEXT REFERENCES workspaces (id) ON DELETE CASCADE,
+    message_id TEXT REFERENCES messages (id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX files_by_workspace ON files (workspace_id);
+  CREATE INDEX files_by_message ON files (message_id);
+
+  CREATE TABLE passages (
+    rowid INTEGER PRIMARY KEY,
+    file_id TEXT NOT NULL REFERENCES files (id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    UNIQUE (file_id, position)
+  ) STRICT;
+  CREATE VIRTUAL TABLE passages_fts USING fts5 (
+    text, content='passages', content_rowid='rowid', tokenize='porter unicode61'
+  );
+  CREATE TRIGGER passages_added AFTER INSERT ON passages BEGIN
+    INSERT INTO passages_fts (rowid, text) VALUES (new.rowid, new.text);
+  END;
+  CREATE TRIGGER passages_removed AFTER DELETE ON passages BEGIN
+    INSERT INTO passages_fts (passages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+  END;
+  `,
 ];
+
+/** A piece of a file's text. */
+export interface Passage {
+  id: number;
+  fileId: string;
+  position: number;
+  text: string;
+}
 
 type Row = Record<string, string | number | null>;
 
@@ -62,15 +121,37 @@ function toChat(row: Row): Chat {
     createdAt: row.created_at as number,
     updatedAt: row.updated_at as number,
     busy: row.busy === 1,
+    workspaceId: row.workspace_id as string | null,
+    archived: row.archived === 1,
   };
 }
 
-function toMessage(row: Row): Message {
+function toFile(row: Row): FileInfo {
+  return {
+    id: row.id as string,
+    name: row.name as string,
+    size: row.size as number,
+    tokens: row.tokens as number,
+  };
+}
+
+function toPassage(row: Row): Passage {
+  return {
+    id: row.rowid as number,
+    fileId: row.file_id as string,
+    position: row.position as number,
+    text: row.text as string,
+  };
+}
+
+function toMessage(row: Row, files: FileInfo[]): Message {
   return {
     id: row.id as string,
     chatId: row.chat_id as string,
     role: row.role as Message["role"],
     content: row.content as string,
+    files,
+    sources: JSON.parse(row.sources as string) as Message["sources"],
     thinking: row.thinking as string,
     thinkingMs: row.thinking_ms as number,
     status: row.status as Message["status"],
@@ -97,6 +178,8 @@ export class ChatStore {
     this.migrate(path, isNew);
     // Nothing can still be running if the app has only just opened.
     this.db.exec("UPDATE messages SET status = 'stopped' WHERE status IN ('waiting', 'streaming')");
+    // These were attached to a message that was never sent.
+    this.db.exec("DELETE FROM files WHERE workspace_id IS NULL AND message_id IS NULL");
   }
 
   private migrate(path: string, isNew: boolean): void {
@@ -144,12 +227,15 @@ export class ChatStore {
     return row ? toChat(row as Row) : null;
   }
 
-  createChat(title: string): Chat {
+  createChat(title: string, workspaceId: string | null = null): Chat {
     const id = randomUUID();
     const now = Date.now();
     this.db
-      .prepare("INSERT INTO chats (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)")
-      .run(id, title, now, now);
+      .prepare(
+        `INSERT INTO chats (id, title, workspace_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(id, title, workspaceId, now, now);
     return this.getChat(id)!;
   }
 
@@ -171,6 +257,112 @@ export class ChatStore {
     this.db.prepare("DELETE FROM chats WHERE id = ?").run(chatId);
   }
 
+  archiveChat(chatId: string, archived: boolean): void {
+    this.db.prepare("UPDATE chats SET archived = ? WHERE id = ?").run(archived ? 1 : 0, chatId);
+  }
+
+  moveChat(chatId: string, workspaceId: string | null): void {
+    this.db.prepare("UPDATE chats SET workspace_id = ? WHERE id = ?").run(workspaceId, chatId);
+  }
+
+  listWorkspaces(): Workspace[] {
+    const rows = this.db.prepare("SELECT * FROM workspaces ORDER BY name COLLATE NOCASE").all();
+    return (rows as Row[]).map((row) => this.toWorkspace(row));
+  }
+
+  getWorkspace(id: string): Workspace | null {
+    const row = this.db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id);
+    return row ? this.toWorkspace(row as Row) : null;
+  }
+
+  private toWorkspace(row: Row): Workspace {
+    const files = this.db
+      .prepare("SELECT * FROM files WHERE workspace_id = ? ORDER BY rowid")
+      .all(row.id!);
+    return {
+      id: row.id as string,
+      name: row.name as string,
+      instructions: row.instructions as string,
+      files: (files as Row[]).map(toFile),
+      createdAt: row.created_at as number,
+    };
+  }
+
+  createWorkspace(name: string): Workspace {
+    const id = randomUUID();
+    this.db
+      .prepare("INSERT INTO workspaces (id, name, created_at) VALUES (?, ?, ?)")
+      .run(id, name, Date.now());
+    return this.getWorkspace(id)!;
+  }
+
+  updateWorkspace(id: string, changes: { name?: string; instructions?: string }): void {
+    this.db
+      .prepare(
+        `UPDATE workspaces SET name = COALESCE(?, name),
+           instructions = COALESCE(?, instructions) WHERE id = ?`,
+      )
+      .run(changes.name ?? null, changes.instructions ?? null, id);
+  }
+
+  /** Deletes its instructions and files too. Its chats stay, outside it. */
+  deleteWorkspace(id: string): void {
+    this.db.prepare("DELETE FROM workspaces WHERE id = ?").run(id);
+  }
+
+  addFile(workspaceId: string | null, name: string, size: number, text: string): FileInfo {
+    const file = { id: randomUUID(), name, size, tokens: estimateTokens(text) };
+    this.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO files (id, name, size, tokens, workspace_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(file.id, name, size, file.tokens, workspaceId, Date.now());
+      const insert = this.db.prepare(
+        "INSERT INTO passages (file_id, position, text) VALUES (?, ?, ?)",
+      );
+      splitIntoPassages(text).forEach((passage, index) => insert.run(file.id, index, passage));
+    });
+    return file;
+  }
+
+  /** A file that was sent with a message is part of the chat, and stays. */
+  removeFile(id: string): void {
+    this.db.prepare("DELETE FROM files WHERE id = ? AND message_id IS NULL").run(id);
+  }
+
+  getFileText(id: string): string {
+    return this.getPassages(id)
+      .map(({ text }) => text)
+      .join("");
+  }
+
+  /** The first passages of a file, or all of them. */
+  getPassages(fileId: string, count = -1): Passage[] {
+    const rows = this.db
+      .prepare("SELECT * FROM passages WHERE file_id = ? ORDER BY position LIMIT ?")
+      .all(fileId, count);
+    return (rows as Row[]).map(toPassage);
+  }
+
+  /** The passages that fit these words best, best first. */
+  searchPassages(fileIds: string[], words: string[]): Passage[] {
+    if (!fileIds.length || !words.length) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT passages.*, bm25(passages_fts) AS score
+         FROM passages_fts JOIN passages ON passages.rowid = passages_fts.rowid
+         WHERE passages_fts MATCH ? AND file_id IN (SELECT value FROM json_each(?))
+         ORDER BY score LIMIT 20`,
+      )
+      .all(words.map((word) => `"${word}"`).join(" OR "), JSON.stringify(fileIds)) as Row[];
+    // Lower is better. Much weaker matches only share a common word, and
+    // reading them would slow the answer down for nothing.
+    const best = rows[0]?.score as number;
+    return rows.filter(({ score }) => (score as number) <= best * 0.35).map(toPassage);
+  }
+
   saveDraft(chatId: string, text: string): void {
     this.db.prepare("UPDATE chats SET draft = ? WHERE id = ?").run(text, chatId);
   }
@@ -179,12 +371,44 @@ export class ChatStore {
     const rows = this.db
       .prepare("SELECT * FROM messages WHERE chat_id = ? ORDER BY position")
       .all(chatId);
-    return (rows as Row[]).map(toMessage);
+    const files = this.db
+      .prepare(
+        `SELECT files.* FROM files JOIN messages ON messages.id = files.message_id
+         WHERE chat_id = ? ORDER BY files.rowid`,
+      )
+      .all(chatId) as Row[];
+    return (rows as Row[]).map((row) =>
+      toMessage(row, files.filter((file) => file.message_id === row.id).map(toFile)),
+    );
   }
 
   getMessage(messageId: string): Message | null {
     const row = this.db.prepare("SELECT * FROM messages WHERE id = ?").get(messageId);
-    return row ? toMessage(row as Row) : null;
+    if (!row) return null;
+    const files = this.db
+      .prepare("SELECT * FROM files WHERE message_id = ? ORDER BY rowid")
+      .all(messageId);
+    return toMessage(row as Row, (files as Row[]).map(toFile));
+  }
+
+  /** What the model gets to see of a chat: each message, after its files. */
+  getHistory(chatId: string): (PromptMessage & { id: string })[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, role,
+           CASE context WHEN '' THEN content ELSE context || char(10, 10) || content END AS content
+         FROM messages WHERE chat_id = ? ORDER BY position`,
+      )
+      .all(chatId) as Row[];
+    return rows.map(({ id, role, content }) => ({
+      id: id as string,
+      role: role as Message["role"],
+      content: content as string,
+    }));
+  }
+
+  saveContext(messageId: string, context: string): void {
+    this.db.prepare("UPDATE messages SET context = ? WHERE id = ?").run(context, messageId);
   }
 
   addMessage(
@@ -192,6 +416,7 @@ export class ChatStore {
     role: Message["role"],
     content: string,
     status: Message["status"],
+    fileIds: string[] = [],
   ): Message {
     const id = randomUUID();
     const now = Date.now();
@@ -203,7 +428,16 @@ export class ChatStore {
            FROM messages WHERE chat_id = ?`,
         )
         .run(id, chatId, role, content, status, now, chatId);
-      this.db.prepare("UPDATE chats SET updated_at = ? WHERE id = ?").run(now, chatId);
+      const attach = this.db.prepare(
+        "UPDATE files SET message_id = ? WHERE id = ? AND message_id IS NULL AND workspace_id IS NULL",
+      );
+      for (const fileId of fileIds) {
+        if (!attach.run(id, fileId).changes) throw new Error("An attached file is missing.");
+      }
+      // Writing in an archived chat brings it back.
+      this.db
+        .prepare("UPDATE chats SET updated_at = ?, archived = 0 WHERE id = ?")
+        .run(now, chatId);
     });
     return this.getMessage(id)!;
   }
@@ -212,7 +446,7 @@ export class ChatStore {
     this.db
       .prepare(
         `UPDATE messages SET content = ?, thinking = ?, thinking_ms = ?,
-           status = ?, error = ?, trimmed = ? WHERE id = ?`,
+           status = ?, error = ?, trimmed = ?, sources = ? WHERE id = ?`,
       )
       .run(
         message.content,
@@ -221,6 +455,7 @@ export class ChatStore {
         message.status,
         message.error,
         message.trimmed ? 1 : 0,
+        JSON.stringify(message.sources),
         message.id,
       );
   }
