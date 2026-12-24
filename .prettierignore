@@ -1,0 +1,7 @@
+out
+dist
+python
+package-lock.json
+test-results
+tests/fakes/formatted.md
+*.md

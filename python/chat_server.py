@@ -69,7 +69,8 @@ def main() -> None:
             load_default(self)
         except Exception as error:
             common.send(messages, event="error", message=str(error))
-            raise
+            # This runs in a thread, whose failure would not end the process.
+            os._exit(1)
         common.send(messages, event="ready")
 
     server.ModelProvider.load_default = load_and_report
@@ -87,7 +88,10 @@ def main() -> None:
         "--host", "127.0.0.1",
         "--port", "0",
         "--allowed-origins", "none",
-        "--prompt-cache-size", "2",
+        # Reuses what was already read of a chat, so only new text is read. The
+        # size leaves room for a second chat and for writing titles.
+        "--prompt-cache-size", "4",
+        "--prompt-cache-bytes", "1GB",
         "--prefill-step-size", "512",
         "--log-level", "WARNING",
     ]  # fmt: skip

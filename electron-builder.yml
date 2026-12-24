@@ -1,0 +1,29 @@
+appId: com.kleongf.local-voice-assistant
+productName: Local Voice Assistant
+directories:
+  output: dist
+files:
+  # Everything the app uses is already bundled into out/.
+  - out
+  - package.json
+  - "!node_modules"
+extraResources:
+  - from: python
+    to: python
+    filter: ["*.py", models.json, pyproject.toml, uv.lock, "!check_models.py"]
+  # Copied there by "npm run package". It installs Python on the first launch.
+  - from: build/uv
+    to: uv
+publish: null
+mac:
+  target:
+    - target: dir
+      arch: arm64
+  category: public.app-category.productivity
+  icon: build/icon.png
+  # Signed on this Mac only. Sharing the app would need an Apple developer ID.
+  identity: "-"
+  hardenedRuntime: false
+  extendInfo:
+    NSMicrophoneUsageDescription: Local Voice Assistant writes down what you say. Recordings never leave this Mac.
+electronLanguages: [en]

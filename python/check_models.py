@@ -197,8 +197,9 @@ def word_errors(expected: str, heard: str) -> float:
     for i, x in enumerate(a, 1):
         previous, row[0] = row[0], i
         for j, y in enumerate(b, 1):
-            previous, row[j] = row[j], min(
-                row[j] + 1, row[j - 1] + 1, previous + (x != y)
+            previous, row[j] = (
+                row[j],
+                min(row[j] + 1, row[j - 1] + 1, previous + (x != y)),
             )
     return 100 * row[-1] / len(a)
 

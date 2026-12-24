@@ -8,6 +8,7 @@ dependencies = [
     "mlx-lm==0.32.2",
     "numpy>=2.2.5",
     "parakeet-mlx==0.8.2",
+    "tqdm>=4.67",
 ]
 
 [dependency-groups]
@@ -21,5 +22,5 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "tests"]
 testpaths = ["tests"]

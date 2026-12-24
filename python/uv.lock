@@ -42,6 +42,7 @@ dependencies = [
     { name = "mlx-lm" },
     { name = "numpy" },
     { name = "parakeet-mlx" },
+    { name = "tqdm" },
 ]
 
 [package.dev-dependencies]
@@ -56,6 +57,7 @@ requires-dist = [
     { name = "mlx-lm", specifier = "==0.32.2" },
     { name = "numpy", specifier = ">=2.2.5" },
     { name = "parakeet-mlx", specifier = "==0.8.2" },
+    { name = "tqdm", specifier = ">=4.67" },
 ]
 
 [package.metadata.requires-dev]

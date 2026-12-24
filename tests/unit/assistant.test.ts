@@ -1,0 +1,142 @@
+import type { Message } from "@shared/types";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { Assistant } from "../../src/main/assistant";
+import { ChatStore } from "../../src/main/db";
+import type { AnswerEvents, PromptMessage } from "../../src/main/llm";
+import * as llm from "../../src/main/llm";
+
+/** One request to the pretend model, answered by the test. */
+interface Call {
+  prompt: PromptMessage[];
+  say: (content: string) => void;
+  finish: (cutOff?: boolean) => void;
+  fail: (error: Error) => void;
+}
+
+let store: ChatStore;
+let assistant: Assistant;
+let calls: Call[];
+let shown: Message[];
+
+const quick = { thinking: false };
+
+beforeEach(() => {
+  calls = [];
+  shown = [];
+  vi.spyOn(llm, "streamAnswer").mockImplementation(
+    (_server, prompt, { signal }, { onDelta }: AnswerEvents) =>
+      new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason as Error));
+        calls.push({
+          prompt,
+          say: (content) => onDelta({ content, thinking: "" }),
+          finish: (cutOff = false) => resolve(cutOff),
+          fail: reject,
+        });
+      }),
+  );
+  store = new ChatStore(":memory:");
+  assistant = new Assistant(store, () => Promise.resolve({ port: 1, token: "" }), {
+    onMessage: (message) => shown.push(message),
+    onChats: () => {},
+    log: () => {},
+  });
+});
+
+afterEach(() => {
+  assistant.close();
+  store.close();
+  vi.restoreAllMocks();
+});
+
+/** Wait for the request with this number, counting from 0. */
+async function call(index: number): Promise<Call> {
+  return vi.waitFor(() => calls[index] ?? Promise.reject(new Error("No request yet.")));
+}
+
+const last = (chatId: string) => store.getMessages(chatId).at(-1)!;
+
+describe("Assistant", () => {
+  test("answers, saves, and then names a new chat", async () => {
+    const { chat } = assistant.send(null, "  What is 2+2?  ", quick);
+    expect(chat).toMatchObject({ title: "What is 2+2?", busy: true });
+    const answer = await call(0);
+    expect(answer.prompt.at(-1)).toEqual({ role: "user", content: "What is 2+2?" });
+    answer.say("\n\nIt is");
+    answer.say(" 4.\n");
+    answer.finish();
+    const title = await call(1);
+    expect(last(chat.id)).toMatchObject({ content: "It is 4.", status: "done" });
+    title.say("Simple Addition");
+    title.finish();
+    await vi.waitFor(() => expect(store.getChat(chat.id)!.title).toBe("Simple Addition"));
+    expect(shown.at(-1)).toMatchObject({ content: "It is 4.", status: "done" });
+  });
+
+  test("a new message goes ahead of a title that is still being written", async () => {
+    const { chat } = assistant.send(null, "one", quick);
+    (await call(0)).say("answer");
+    calls[0]!.finish();
+    await call(1);
+    assistant.send(chat.id, "two", quick);
+    const second = await call(2);
+    expect(second.prompt.map(({ content }) => content).slice(1)).toEqual(["one", "answer", "two"]);
+    expect(store.getChat(chat.id)!.title).toBe("one");
+  });
+
+  test("works on one chat at a time, and a waiting one can be stopped", async () => {
+    const first = assistant.send(null, "first", quick).chat.id;
+    const second = assistant.send(null, "second", quick).chat.id;
+    const third = assistant.send(null, "third", quick).chat.id;
+    const answer = await call(0);
+    answer.say("partial");
+    expect(calls).toHaveLength(1);
+    assistant.stop(second);
+    expect(last(second).status).toBe("stopped");
+    expect(last(third).status).toBe("waiting");
+    assistant.stop(first);
+    expect((await call(1)).prompt.at(-1)!.content).toBe("third");
+    expect(last(first)).toMatchObject({ content: "partial", status: "stopped" });
+  });
+
+  test("refuses a second message while a chat is being answered", async () => {
+    const { chat } = assistant.send(null, "one", quick);
+    await call(0);
+    expect(() => assistant.send(chat.id, "two", quick)).toThrow("still being answered");
+    expect(() => assistant.answerAgain(chat.id, quick)).toThrow("still being answered");
+    expect(() => assistant.send("missing", "two", quick)).toThrow("no longer exists");
+    expect(() => assistant.send(null, " \n", quick)).toThrow("empty");
+    expect(store.getMessages(chat.id)).toHaveLength(2);
+  });
+
+  test("answering again replaces the last answer", async () => {
+    const { chat } = assistant.send(null, "one", quick);
+    (await call(0)).fail(new TypeError("terminated"));
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("error"));
+    expect(last(chat.id).error).toContain("It is restarting");
+    assistant.answerAgain(chat.id, quick);
+    const again = await call(1);
+    expect(again.prompt.map(({ role }) => role)).toEqual(["system", "user"]);
+    again.say("better");
+    again.finish(true);
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    expect(last(chat.id).error).toContain("length limit");
+    expect(store.getMessages(chat.id)).toHaveLength(2);
+  });
+
+  test("deleting a chat stops its answer, and the next one goes on", async () => {
+    const first = assistant.send(null, "first", quick).chat.id;
+    assistant.send(null, "second", quick);
+    await call(0);
+    assistant.delete(first);
+    expect(store.getChat(first)).toBeNull();
+    expect((await call(1)).prompt.at(-1)!.content).toBe("second");
+  });
+
+  test("closing keeps the answer so far", async () => {
+    const { chat } = assistant.send(null, "one", quick);
+    (await call(0)).say("so far");
+    assistant.close();
+    expect(last(chat.id)).toMatchObject({ content: "so far", status: "stopped" });
+  });
+});

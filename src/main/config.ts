@@ -1,0 +1,29 @@
+export const SYSTEM_PROMPT = `You are a helpful assistant running privately on the user's Mac. You help with coding, general questions, and math.
+
+- Answer directly and keep it short unless the user asks for more.
+- Put code in fenced blocks and name the language.
+- Write math in LaTeX: $x^2$ inside a sentence, and $$ on separate lines around a displayed equation.
+- For math, check the result before you give it.
+- You cannot browse the web, open files, or run code. If you are not sure about something, say so.`;
+
+/**
+ * How much of a chat the model is given. An M2 Air reads about 175 tokens per
+ * second, so a longer chat would mean a long wait whenever it is read afresh.
+ */
+export const HISTORY_TOKENS = 8_000;
+
+/** From the Qwen3.5 model card, except for the presence penalty. The card
+ * suggests 1.5 for general chat, but code has to repeat names. */
+export const SAMPLING = {
+  quick: { temperature: 0.7, top_p: 0.8, top_k: 20, presence_penalty: 0 },
+  thinking: { temperature: 0.6, top_p: 0.95, top_k: 20, presence_penalty: 0 },
+} as const;
+
+export const MAX_ANSWER_TOKENS = { quick: 4096, thinking: 16_384 } as const;
+
+/** How often a streaming answer goes to the window, and to disk. */
+export const SHOW_EVERY_MS = 50;
+export const SAVE_EVERY_MS = 1000;
+
+/** Shorter prompts are read before a progress number would help. */
+export const SHOW_READING_FROM_TOKENS = 1000;

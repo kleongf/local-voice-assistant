@@ -2,7 +2,53 @@
 
 A small Electron desktop app for coding, questions, and math that runs its models entirely on an Apple Silicon Mac. Type, or talk by clicking or holding the mic button. Answers stream in with formatted code and equations. Chats are saved on your Mac, so you can switch between them and pick up where you left off.
 
-- **Chat model:** [Qwen3.5-9B, 4-bit MLX](https://huggingface.co/mlx-community/Qwen3.5-9B-MLX-4bit)
+- **Chat model:** [Qwen3.5-4B, 4-bit MLX](https://huggingface.co/mlx-community/Qwen3.5-4B-MLX-4bit)
 - **Speech to text:** [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), through its [MLX conversion](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3)
 
-**Status:** planning. No app code yet. See [PLAN.md](PLAN.md).
+[PLAN.md](PLAN.md) explains the design and why the smaller Qwen was chosen.
+
+## Keyboard
+
+| Keys | What they do |
+|---|---|
+| Enter | Send. While recording, finish the recording and put the text in the box. |
+| Shift+Enter | New line |
+| Control+M | Microphone. Tap to start and tap to stop, or hold while you speak. |
+| Escape | Throw the recording away, or stop the answer |
+| Command+N | New chat |
+
+## Install
+
+You need an Apple Silicon Mac, [Node.js](https://nodejs.org) 22.12 or newer, [uv](https://docs.astral.sh/uv/), and about 8 GB of free disk space.
+
+```sh
+npm install
+npm run package
+open dist/mac-arm64
+```
+
+Drag **Local Voice Assistant** to Applications. The first launch installs its Python packages and downloads the models, about 5.6 GB. After that it needs no internet connection.
+
+The app is signed for the Mac that built it. To give it to someone else, it would need an Apple developer ID.
+
+Chats are in `~/Library/Application Support/Local Voice Assistant/chats.db`, and the log is in `~/Library/Logs/Local Voice Assistant/`.
+
+## Develop
+
+```sh
+uv sync --project python   # once
+npm run dev
+```
+
+| Command | What it checks |
+|---|---|
+| `npm run typecheck`, `npm run lint` | Types, common mistakes, and formatting |
+| `npm test` | Saving, searching, prompts, and the click-or-hold timing |
+| `npm run test:app` | The real window with pretend models, using Playwright and axe |
+| `npm run test:python` | The Python processes with tiny random models |
+| `npm run test:real` | The app with the real models, on a Mac. Set `ASSISTANT_APP` to test a packaged copy. |
+| `uv run --project python python python/check_models.py` | Whether both models fit and run fast enough on this Mac |
+
+## Credits
+
+Speech recognition uses NVIDIA's Parakeet TDT 0.6B v3, licensed under CC-BY-4.0. The look is adapted from [Beautiful UI](https://beautifului.dev), under the MIT license in `src/renderer/src/beautiful-ui/LICENSE`.

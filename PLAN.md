@@ -1,5 +1,7 @@
 # Implementation plan
 
+**Status, 2026-12-24:** all five milestones are written, and the automatic checks pass. What is left is under [Milestones](#milestones).
+
 ## What we are building
 
 A Mac desktop app built with Electron: a sidebar of saved chats, the open conversation, a text box, and a mic button. You type or speak a question, and a local model streams back a formatted answer. After first-time setup and the model download, it works with no internet connection.
@@ -18,7 +20,17 @@ A Mac desktop app built with Electron: a sidebar of saved chats, the open conver
 ## Target Mac
 
 - **Apple Silicon MacBook Air.** MLX, the framework used here, targets that hardware.
-- **16 GB of memory,** confirmed by Kevin. That should fit Qwen3.5-9B, but without much room to spare, so milestone 1 measures it first.
+- **16 GB of memory,** confirmed by Kevin. Milestone 1 measured both sizes of Qwen3.5 on it, together with Parakeet and Kevin's usual apps:
+
+  | Check | Limit | 4B | 9B |
+  |---|---|---|---|
+  | New swap written | at most 1 GB | 0.21 GB | **7.42 GB** |
+  | Memory for both models | at most 11 GB | 4.94 GB | 9.04 GB |
+  | Answer speed | at least 8 tokens/s | 25.1 | 14.7 |
+  | First transcription | at most 2 s | 0.59 s | **2.10 s** |
+  | First word, about 6,000 tokens of chat | not limited | 34 s | 67 s |
+
+  The 9B failed two limits, so Kevin chose the 4B. These are single runs on an M2 with macOS 15.5.
 
 ## Design
 
@@ -26,7 +38,7 @@ A Mac desktop app built with Electron: a sidebar of saved chats, the open conver
  Electron window: React UI, records the microphone
         |  Electron IPC, through a small preload API
  Electron main process: starts, watches, and stops the models
-        |-- HTTP on 127.0.0.1 --> mlx_lm.server, running Qwen
+        |-- HTTP on 127.0.0.1 --> chat_server.py, running Qwen with mlx_lm.server
         '-- stdin/stdout -------> transcriber.py, running Parakeet
 ```
 
@@ -74,8 +86,10 @@ One button supports both styles, decided by how long it is pressed:
 2. Release after 300 ms or more: it was a hold. Stop and transcribe.
 3. Release sooner: it was a click. Keep recording until the next click.
 
-States are `idle -> recording -> transcribing -> idle`. Other rules:
+States are `idle -> opening -> recording -> transcribing -> idle`. Other rules:
 
+- **Control+M does the same as the button,** whether tapped or held. It is not a Command shortcut because macOS does not report when a letter is released while Command is down.
+- Enter finishes a recording without sending it, so the text can be checked first. A second Enter sends.
 - Escape cancels and discards the recording.
 - Losing the pointer or window focus during a hold stops the recording.
 - Clips under 0.3 seconds are dropped.
@@ -105,16 +119,21 @@ The main process sends requests to `mlx_lm.server` and streams the reply to the 
 
   | Mode | temperature | top_p | top_k | presence_penalty |
   |---|---|---|---|---|
-  | Thinking off | 0.7 | 0.8 | 20 | 1.5 |
+  | Thinking off | 0.7 | 0.8 | 20 | 0 |
   | Thinking on, for code and math | 0.6 | 0.95 | 20 | 0 |
 
-  A presence penalty of 1.5 may hurt code, which naturally repeats names. Test 0 against 1.5 in milestone 1.
-- **Answer length.** Set `max_tokens` explicitly, because the server defaults to 512. Start with 4,096, or 16,384 with thinking on.
-- **Conversation length.** Keep about 16,000 tokens of history and leave out the oldest turns first, with a notice in the UI. The full chat stays saved and visible.
-- **Stop.** Closing the stream must end generation in the model server. Verify this rather than assume it.
-- **System prompt.** Short: be concise, label code blocks with a language, write math in `$$` delimiters, and say when unsure.
+  The card suggests a presence penalty of 1.5 with thinking off. We use 0, because code has to repeat names.
+- **Answer length.** Set `max_tokens` explicitly, because the server defaults to 512. We use 4,096, or 16,384 with thinking on.
+- **Conversation length.** This Mac reads about 175 tokens per second, so rereading a long chat is the slowest thing the app does. Three things keep that rare and short:
+  - The model gets at most about 8,000 tokens of history, by an estimate that runs high. The full chat stays saved and visible, and a notice says when old messages were left out.
+  - The model server remembers what it has read, as long as the next prompt starts the same way. So a chat that outgrows the limit is cut to half of it at once, instead of losing one message every turn.
+  - The server keeps the last few chats, up to 1 GB, so that writing a title or visiting another chat does not push this one out.
 
-A 9B model will make arithmetic and factual mistakes. A calculator tool is the first improvement to consider after version 1.
+  While a long chat is read, the window shows how far it has got.
+- **Stop.** Closing the stream ends generation in the model server.
+- **System prompt.** Short: be concise, label code blocks with a language, write math in LaTeX, and say when unsure.
+
+A 4B model will make arithmetic and factual mistakes. A calculator tool is the first improvement to consider after version 1.
 
 ### Saved chats
 
@@ -134,95 +153,81 @@ The database is `chats.db` in the app's data folder, `~/Library/Application Supp
 | Table | Main columns |
 |---|---|
 | `chats` | id, title, title_is_custom, draft, created_at, updated_at |
-| `messages` | id, chat_id, position, role, content, thinking, status, created_at |
+| `messages` | id, chat_id, position, role, content, thinking, thinking_ms, status, error, trimmed, created_at |
 | `messages_fts` | Full-text index of message content, for search |
 
-`status` is `streaming`, `done`, `stopped`, or `error`. Any message still marked `streaming` at launch is changed to `stopped`. Schema changes are numbered with SQLite's `user_version`, and the file is copied before each upgrade.
+`status` is `waiting`, `streaming`, `done`, `stopped`, or `error`. Any message still marked `waiting` or `streaming` at launch is changed to `stopped`. Schema changes are numbered with SQLite's `user_version`, and the file is copied before each upgrade.
 
 ### Privacy and safety
 
-- `mlx_lm.server` listens only on `127.0.0.1`. It allows every web origin by default, so start it with a restricted `--allowed-origins`.
+- The model server listens only on `127.0.0.1`, on a port picked at launch. It answers only requests that carry a random token made for that launch, so a web page in your browser cannot use it.
 - The window runs with context isolation and sandboxing on, and Node integration off. It can reach only the few functions the preload script exposes.
 - Only microphone permission is granted, and only to the app's own page.
-- Model output is rendered without raw HTML, under a strict content security policy. Web links open in your normal browser.
+- HTML in an answer is shown as text, pictures are never loaded, and a strict content security policy blocks anything that does not ship with the app. Web links open in your normal browser.
 - Chats are stored only on this Mac. The app does not encrypt the file, so it relies on your Mac login and FileVault.
 - Fonts, KaTeX styles, and highlighting files ship with the app instead of loading from a CDN.
 
 ## Memory
 
-| Item | Size | Source |
-|---|---|---|
-| Qwen3.5-9B 4-bit | about 6 GB | Hugging Face file listing |
-| Parakeet | 1 to 2.5 GB | Estimate from 0.6B parameters at 16-bit or 32-bit |
-| Electron, Python, and conversation cache | 1.5 to 2.5 GB | Estimate |
+Measured on the Mac with `check_models.py`: 2.45 GB for Qwen3.5-4B and 1.26 GB for Parakeet after loading, and 4.94 GB at the peak with a long chat and a transcription at the same time. Electron adds a few hundred megabytes.
 
-That is roughly 8.5 to 11 GB while running. On this 16 GB Mac, that leaves about 5 to 7.5 GB for macOS and everything else, so a heavy browser or IDE could make it tight. Limit the server with `--prompt-cache-size 2`. If memory is tight, load Parakeet only when the mic is used.
+The models load one after the other, so that their loading peaks do not add up, and MLX's own cache is held to 256 MB per process.
 
 ## Project layout
 
 ```
 src/
+  shared/types.ts    what the window and the main process say to each other
   main/
     index.ts         window, permissions, IPC
-    models.ts        start, watch, and stop the Python processes
-    chat.ts          talk to mlx_lm.server, trim history
+    setup.ts         install Python packages, download the models
+    process.ts       run a Python script that reports in JSON lines
+    models.ts        start, restart, and stop the two models
+    llm.ts           prompts, history limit, streaming
+    assistant.ts     one answer at a time, saving, titles
     db.ts            save, load, and search chats
-    config.ts        model names, limits, sampling
+    config.ts        system prompt, limits, sampling
   preload/index.ts   the API the window may use
   renderer/src/
-    App.tsx          chat state and layout
-    Sidebar.tsx      chat list, search, rename, delete
-    components/      Beautiful UI pieces, edited for this app
-    MicButton.tsx    click and hold behavior
+    store.ts         what is on screen
+    voice.ts         recording states, and where the text goes
+    press.ts         click or hold
     recorder.ts      microphone to 16 kHz samples
-    Message.tsx      Markdown, code, math, thinking section
+    shortcuts.ts     keys that work everywhere in the window
+    components/      sidebar, chat, text box, mic button, Markdown
+    beautiful-ui/    design tokens and one component, copied from Beautiful UI
 python/
-  launcher.py        runs the Qwen server, exits when the app does
+  chat_server.py     Qwen server, with a token, exits when the app does
   transcriber.py     Parakeet process
-  pyproject.toml     mlx-lm and parakeet-mlx
+  download_models.py first-launch download, with progress
+  check_models.py    does everything fit and run fast enough on this Mac?
+  models.json        exact model versions
 tests/
+  unit/              Vitest
+  app/, fakes/       Playwright, with pretend models
+  real/              Playwright, with the real models, on a Mac
 ```
-
-| Preload function | Purpose |
-|---|---|
-| `onStatus(callback)` | Setup, download, load, ready, and error states |
-| `listChats()`, `searchChats(text)` | Fill the sidebar |
-| `openChat(chatId)` | Load one chat's messages |
-| `renameChat(chatId, title)`, `deleteChat(chatId)` | Manage a chat |
-| `saveDraft(chatId, text)` | Keep unsent text |
-| `sendMessage(chatId, text, options)` | Save the message and start an answer, delivered as a stream of events. With no `chatId`, create the chat first |
-| `stopChat()` | End the current answer |
-| `transcribe(samples)` | Return the text of one recording |
 
 ## Milestones
 
-Each one ends with something you can run.
-
-1. **Prove the models on your Mac.** Two short Python scripts: one chats with Qwen, one transcribes a recording of your voice. Measure memory, time to first word, tokens per second, and transcription delay.
-   *Done when both run together without heavy swapping. If they do not, choose a smaller chat model before building further.*
-2. **Text chat in Electron.** The window, the managed Qwen process, and a UI with streaming, formatting, stop, and the thinking toggle.
-   *Done when a set of 15 coding, general, and math prompts renders correctly, including half-finished code blocks and equations.*
-3. **Saved chats.** The database, sidebar, search, rename, delete, and automatic titles.
-   *Done when chats survive a restart and a force-quit during an answer, and switching chats never mixes their messages.*
-4. **Voice.** Recorder, Parakeet process, and the mic button.
-   *Done when click and hold both work 20 times in a row, and cancel, quick taps, and denied mic permission behave sensibly.*
-5. **Installable app.** The packaged `.app`, first-launch setup with download progress, clean shutdown, and clear errors.
-   *Done when a build from a fresh clone installs, runs with Wi-Fi off after setup, and leaves no model process behind after quitting or force-quitting.*
+1. **Prove the models on the Mac.** Done. Qwen3.5-4B passed every limit, and the 9B did not.
+2. **Text chat in Electron.** Written and tested with pretend models.
+3. **Saved chats.** Written and tested, including a restart and a force quit during an answer.
+4. **Voice.** Written and tested with a pretend microphone, by button and by keyboard.
+5. **Installable app.** `npm run package` builds it. The packaged app still has to pass `npm run test:real` on the Mac, run with Wi-Fi off, and leave nothing running after it quits.
 
 ## Testing
 
-Every milestone has to pass its checks before the next one starts.
-
 | Check | What it covers |
 |---|---|
-| Playwright, driving the real Electron window | Sending, streaming, stopping, formatting, saved chats, restarts, and both mic styles. Uses fake models and a recorded sound as the microphone, so it is quick and repeatable. |
-| Playwright screenshots | Light and dark mode, long chats, and small windows, reviewed by eye. |
+| Playwright, driving the real Electron window | Sending, streaming, stopping, formatting, saved chats, restarts, and both mic styles. Uses pretend models and a beep as the microphone, so it is quick and repeatable. |
+| Playwright screenshots | Light and dark mode, reviewed by eye. |
 | axe, run through Playwright | Accessibility: labels, contrast, and keyboard use. |
 | Vitest | Saving, searching, deleting, and upgrading chats, history trimming, and click-versus-hold timing. |
 | pytest | The Python processes, run with tiny random models: access token, streaming, stopping, and exiting with the app. |
 | TypeScript and ESLint | Type errors and common mistakes. |
 | `python/check_models.py`, on the Mac | Memory, speed, and transcription with the real models. |
-| The packaged app, on the Mac | The same Playwright flow against the built `.app` with the real models. |
+| `npm run test:real`, on the Mac | Code, math, long chats, thinking, stopping, and a spoken sentence, with the real models. It can drive the packaged app too. |
 
 Last, a check only Kevin can do: speak 10 sentences with technical words such as "NumPy", "async", and "eigenvalue". Parakeet may mishear jargon. If so, `parakeet-mlx` supports boosting chosen words.
 
@@ -230,8 +235,8 @@ Last, a check only Kevin can do: speak 10 sentences with technical words such as
 
 | Risk | Response |
 |---|---|
-| Not enough memory, or a fanless MacBook Air slowing down when hot | Milestone 1 measures both first. Fall back to Qwen3.5-4B. |
-| Opening the mic takes a moment, so the first word could be cut off | Show "listening" only once audio arrives, and measure the delay in milestone 4. |
+| Not enough memory, or a fanless MacBook Air slowing down when hot | Qwen3.5-4B leaves room to spare. Speed when hot has not been measured. |
+| Opening the mic takes a moment, so the first word could be cut off | "Listening" appears only once audio arrives. |
 | The packaged app has no mic access | Include `NSMicrophoneUsageDescription`, ask with `systemPreferences.askForMediaAccess`, and test the built app, not only the development version. |
 | Model processes outlive a crashed app | Both Python processes exit when their input pipe from the app closes. |
 | Qwen writes math as `\( \)` or `\[ \]` | Convert those to the delimiters the renderer expects, but never inside code. |
@@ -241,11 +246,11 @@ Last, a check only Kevin can do: speak 10 sentences with technical words such as
 
 ## Licenses
 
-Qwen3.5-9B, `parakeet-mlx`, and `streamdown` are Apache 2.0. Electron, `mlx-lm`, `assistant-ui`, and Beautiful UI are MIT, and Beautiful UI's notice must stay with its copied files. Parakeet's weights are CC-BY-4.0, so credit NVIDIA if you share the app.
+Qwen3.5-4B, `parakeet-mlx`, and `streamdown` are Apache 2.0. Electron, `mlx-lm`, `assistant-ui`, and Beautiful UI are MIT, and Beautiful UI's notice must stay with its copied files. Parakeet's weights are CC-BY-4.0, so credit NVIDIA if you share the app.
 
 ## Sources
 
-- [Qwen3.5-9B model card](https://huggingface.co/Qwen/Qwen3.5-9B) and [4-bit MLX version](https://huggingface.co/mlx-community/Qwen3.5-9B-MLX-4bit)
+- [Qwen3.5-4B model card](https://huggingface.co/Qwen/Qwen3.5-4B) and [4-bit MLX version](https://huggingface.co/mlx-community/Qwen3.5-4B-MLX-4bit)
 - [Parakeet model card](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) and [parakeet-mlx](https://github.com/senstella/parakeet-mlx)
 - [mlx-lm server guide](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md)
 - Electron docs: [security checklist](https://github.com/electron/electron/blob/main/docs/tutorial/security.md) and [microphone permission](https://github.com/electron/electron/blob/main/docs/api/system-preferences.md)

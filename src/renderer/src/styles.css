@@ -1,0 +1,101 @@
+@import "tailwindcss";
+@import "shadow-plugin/unprefixed";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+@import "katex/dist/katex.min.css";
+@import "./beautiful-ui/foundation.css";
+
+@source "../../../node_modules/streamdown/dist/*.js";
+@source "../../../node_modules/@streamdown/code/dist/*.js";
+@source "../../../node_modules/@streamdown/math/dist/*.js";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --font-inter: "Inter Variable";
+  --font-mono-face: "JetBrains Mono Variable";
+}
+
+/* A little darker than Beautiful UI's faintest ink, whose contrast is too low
+ * for text that has to be read. */
+:root {
+  --ink-3: oklch(0.52 0.01 264.5);
+  --accent-ink: oklch(0.52 0.187 255.6);
+  --red-ink: oklch(0.53 0.2 25);
+}
+.dark {
+  color-scheme: dark;
+  --ink-3: oklch(0.68 0.01 264.5);
+  --accent-ink: oklch(0.788 0.113 248.33);
+  --red-ink: oklch(0.72 0.16 22);
+}
+
+/* The names that Streamdown's own controls use, mapped to our tokens. */
+@theme inline {
+  --color-red-ink: var(--red-ink);
+  --color-background: var(--surface);
+  --color-foreground: var(--ink);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--ink);
+  --color-muted: var(--field);
+  --color-muted-foreground: var(--ink-2);
+  --color-border: var(--line-strong);
+  --color-input: var(--line-strong);
+  --color-primary: var(--accent-ink);
+  --color-primary-foreground: var(--surface);
+  --color-sidebar: var(--inset);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* The hidden title bar still has to move the window. */
+.drag {
+  -webkit-app-region: drag;
+}
+.drag :is(button, input, a),
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* ── answers ──────────────────────────────────────────── */
+
+.answer {
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.answer :is(h1, h2, h3, h4) {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: 1.25em;
+  margin-bottom: 0.5em;
+}
+.answer h1 {
+  font-size: 18px;
+}
+.answer h2 {
+  font-size: 16px;
+}
+.answer > :first-child,
+.answer > :first-child > :first-child {
+  margin-top: 0;
+}
+.answer .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
+.answer .katex {
+  font-size: 1.12em;
+}
+.answer code {
+  font-size: 12.5px;
+}

@@ -1,0 +1,302 @@
+import { appendFileSync, mkdirSync, statSync, truncateSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  net,
+  protocol,
+  session,
+  shell,
+  systemPreferences,
+} from "electron";
+import { EVENTS, type Request } from "@shared/channels";
+import {
+  type AppStatus,
+  type AssistantApi,
+  MAX_RECORDING_SECONDS,
+  SAMPLE_RATE,
+  type SetupState,
+} from "@shared/types";
+import { Assistant } from "./assistant";
+import { ChatStore } from "./db";
+import { ChatModel, SpeechModel } from "./models";
+import { prepare, type SetupPaths } from "./setup";
+
+const APP_ORIGIN = "app://assistant";
+const MAX_MESSAGE_LENGTH = 200_000;
+
+// Tests use their own data folder, so they never touch real chats.
+if (process.env.ASSISTANT_DATA_DIR) app.setPath("userData", process.env.ASSISTANT_DATA_DIR);
+
+if (!app.requestSingleInstanceLock()) app.exit();
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+let window: BrowserWindow | null = null;
+let setup: SetupState = { state: "checking" };
+
+function createLog(): (line: string) => void {
+  const folder = app.getPath("logs");
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, "assistant.log");
+  try {
+    if (statSync(file).size > 2_000_000) truncateSync(file);
+  } catch {
+    // There is no log yet.
+  }
+  return (line) => {
+    appendFileSync(file, `${new Date().toISOString()} ${line}\n`);
+    if (!app.isPackaged) console.log(line);
+  };
+}
+
+function setupPaths(): SetupPaths {
+  const packaged = app.isPackaged;
+  const scripts =
+    process.env.ASSISTANT_SCRIPTS ??
+    join(packaged ? process.resourcesPath : app.getAppPath(), "python");
+  return {
+    scripts,
+    environment: packaged ? join(app.getPath("userData"), "python") : join(scripts, ".venv"),
+    uv: packaged ? join(process.resourcesPath, "uv") : "uv",
+    python: process.env.ASSISTANT_PYTHON,
+    managed: packaged,
+  };
+}
+
+/** Where the window's page comes from. During development, that is Vite. */
+function pageUrl(): string {
+  const devServer = process.env.ELECTRON_RENDERER_URL;
+  return !app.isPackaged && devServer ? devServer : `${APP_ORIGIN}/index.html`;
+}
+
+function isOurPage(address: string): boolean {
+  if (!URL.canParse(address)) return false;
+  const url = new URL(address);
+  const ours = new URL(pageUrl());
+  return url.protocol === ours.protocol && url.host === ours.host;
+}
+
+function servePage(): void {
+  const root = join(import.meta.dirname, "../renderer");
+  protocol.handle("app", (request) => {
+    const { host, pathname } = new URL(request.url);
+    const file = join(root, decodeURIComponent(pathname));
+    if (host !== "assistant" || !file.startsWith(join(root, "/"))) {
+      return new Response("Not found", { status: 404 });
+    }
+    return net.fetch(pathToFileURL(file).toString());
+  });
+}
+
+/** The page may use the microphone, and nothing else. */
+function limitPermissions(): void {
+  session.defaultSession.setPermissionRequestHandler((contents, permission, allow, details) => {
+    const audioOnly =
+      permission === "media" &&
+      "mediaTypes" in details &&
+      details.mediaTypes?.every((type) => type === "audio") === true;
+    allow(
+      isOurPage(contents.getURL()) && (audioOnly || permission === "clipboard-sanitized-write"),
+    );
+  });
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, origin, details) => {
+    if (!isOurPage(origin)) return false;
+    if (permission === "media") return details.mediaType === "audio";
+    return permission === "clipboard-sanitized-write";
+  });
+}
+
+function openInBrowser(url: string): void {
+  if (URL.canParse(url) && ["https:", "http:", "mailto:"].includes(new URL(url).protocol)) {
+    void shell.openExternal(url);
+  }
+}
+
+function createWindow(): void {
+  window = new BrowserWindow({
+    width: 1080,
+    height: 760,
+    minWidth: 520,
+    minHeight: 420,
+    title: app.getName(),
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
+    trafficLightPosition: { x: 16, y: 17 },
+    // Shown at once, in the page's color. Waiting for "ready-to-show" would hide
+    // the window for good if the first drawing never finished.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#17181a" : "#fbfbfc",
+    webPreferences: {
+      preload: join(import.meta.dirname, "../preload/index.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      // Keep recording and streaming at full speed behind other windows.
+      backgroundThrottling: false,
+    },
+  });
+  window.on("closed", () => (window = null));
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    openInBrowser(url);
+    return { action: "deny" };
+  });
+  window.webContents.on("will-navigate", (event) => {
+    if (isOurPage(event.url)) return;
+    event.preventDefault();
+    openInBrowser(event.url);
+  });
+  void window.loadURL(pageUrl());
+}
+
+function send(channel: string, value: unknown): void {
+  if (window && !window.isDestroyed()) window.webContents.send(channel, value);
+}
+
+function text(value: unknown, limit = 200): string {
+  if (typeof value !== "string" || value.length > limit) throw new Error("Invalid text.");
+  return value;
+}
+
+/** What the window sends is checked here, so its types are not assumed. */
+type Unchecked<Args extends unknown[]> = { [Index in keyof Args]: unknown };
+
+type Handlers = {
+  [Name in Request]: (
+    ...args: Unchecked<Parameters<AssistantApi[Name]>>
+  ) => Awaited<ReturnType<AssistantApi[Name]>> | ReturnType<AssistantApi[Name]>;
+};
+
+function main(): void {
+  const log = createLog();
+  mkdirSync(app.getPath("userData"), { recursive: true });
+  const store = new ChatStore(join(app.getPath("userData"), "chats.db"));
+
+  const status = (): AppStatus => ({ setup, chat: chat.state, speech: speech.state });
+  const statusChanged = () => send(EVENTS.status, status());
+  const chat = new ChatModel(statusChanged, log);
+  const speech = new SpeechModel(statusChanged, log);
+  const assistant = new Assistant(store, (signal) => chat.server(signal), {
+    onMessage: (message) => send(EVENTS.message, message),
+    onChats: (chats) => send(EVENTS.chats, chats),
+    log,
+  });
+
+  let preparing = false;
+  const startModels = async () => {
+    if (preparing) return;
+    preparing = true;
+    const setSetup = (state: SetupState) => {
+      setup = state;
+      statusChanged();
+    };
+    try {
+      setSetup({ state: "checking" });
+      const python = await prepare(setupPaths(), setSetup, log);
+      setSetup({ state: "done" });
+      // One after the other, so that their loading peaks do not add up.
+      speech.start(python);
+      await speech.ready().catch(() => {});
+      chat.start(python);
+    } catch (error) {
+      log(`[setup] ${String(error)}`);
+      setSetup({ state: "error", message: (error as Error).message });
+    } finally {
+      preparing = false;
+    }
+  };
+
+  const options = (value: unknown) => ({
+    thinking: (value as { thinking?: unknown } | undefined)?.thinking === true,
+  });
+  const handlers: Handlers = {
+    getStatus: status,
+    retrySetup: startModels,
+    listChats: () => store.listChats(),
+    searchChats: (query) => store.search(text(query)),
+    openChat: (id) => {
+      const found = store.getChat(text(id));
+      return found && { chat: found, messages: store.getMessages(found.id) };
+    },
+    renameChat: (id, title) => {
+      const name = text(title).trim();
+      if (!name) return;
+      store.renameChat(text(id), name);
+      assistant.chatsChanged();
+    },
+    deleteChat: (id) => assistant.delete(text(id)),
+    saveDraft: (id, draft) => store.saveDraft(text(id), text(draft, MAX_MESSAGE_LENGTH)),
+    sendMessage: (id, message, chosen) =>
+      assistant.send(
+        id === null ? null : text(id),
+        text(message, MAX_MESSAGE_LENGTH),
+        options(chosen),
+      ),
+    answerAgain: (id, chosen) => assistant.answerAgain(text(id), options(chosen)),
+    stopAnswer: (id) => assistant.stop(text(id)),
+    askForMicrophone: () =>
+      process.platform === "darwin" ? systemPreferences.askForMediaAccess("microphone") : true,
+    openMicrophoneSettings: () =>
+      shell.openExternal(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+      ),
+    transcribe: (samples) => {
+      const limit = (MAX_RECORDING_SECONDS + 5) * SAMPLE_RATE;
+      if (!(samples instanceof Float32Array) || samples.length > limit) {
+        throw new Error("Invalid recording.");
+      }
+      return speech.transcribe(samples);
+    },
+  };
+  for (const [name, handler] of Object.entries(handlers)) {
+    ipcMain.handle(name, (event, ...args: unknown[]) => {
+      if (!isOurPage(event.senderFrame?.url ?? "")) throw new Error("Not allowed.");
+      return (handler as (...values: unknown[]) => unknown)(...args);
+    });
+  }
+
+  servePage();
+  limitPermissions();
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { role: "appMenu" },
+      { role: "editMenu" },
+      {
+        label: "View",
+        submenu: [
+          ...(app.isPackaged ? [] : ([{ role: "reload" }, { role: "toggleDevTools" }] as const)),
+          { role: "resetZoom" },
+          { role: "zoomIn" },
+          { role: "zoomOut" },
+          { role: "togglefullscreen" },
+        ],
+      },
+      { role: "windowMenu" },
+    ]),
+  );
+  createWindow();
+  void startModels();
+
+  app.on("activate", () => {
+    if (!window) createWindow();
+  });
+  app.on("second-instance", () => {
+    window?.restore();
+    window?.focus();
+  });
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+  app.on("will-quit", () => {
+    assistant.close();
+    chat.stop();
+    speech.stop();
+    store.close();
+  });
+}
+
+void app.whenReady().then(main);
