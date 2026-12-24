@@ -8,7 +8,13 @@ import type {
   Workspace,
 } from "@shared/types";
 import { fitsWhole } from "@shared/files";
-import { HISTORY_TOKENS, SAVE_EVERY_MS, SHOW_EVERY_MS, SHOW_READING_FROM_TOKENS } from "./config";
+import {
+  HISTORY_TOKENS,
+  SAVE_EVERY_MS,
+  SHOW_EVERY_MS,
+  SHOW_READING_FROM_TOKENS,
+  SYSTEM_PROMPT,
+} from "./config";
 import { buildSystemPrompt, filesForQuestion } from "./context";
 import type { ChatStore } from "./db";
 import {
@@ -276,7 +282,10 @@ export class Assistant {
    */
   async warmUp(): Promise<void> {
     if (this.jobs.length > 0) return;
-    await this.inBackground(1, [...buildPrompt([]).messages, { role: "user", content: "Hi" }]);
+    await this.inBackground(1, [
+      ...buildPrompt(SYSTEM_PROMPT, []).messages,
+      { role: "user", content: "Hi" },
+    ]);
   }
 
   /** Ask for something that can be dropped as soon as a real message comes. */

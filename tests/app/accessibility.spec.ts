@@ -62,7 +62,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(app.page.getByText(/^Read garden/)).toBeVisible();
     await files.setInputFiles("tests/files/harbour.pdf");
     await expect(app.page.getByRole("button", { name: "Remove harbour.pdf" })).toBeVisible();
-    await expect(app.page.getByRole("button", { name: "Send" })).toBeEnabled();
+    await expect(app.page.locator("[aria-busy=true]")).toHaveCount(0);
     await check("workspace chat");
     await app.chat("Pretend title").first().hover();
     await app.page.getByRole("button", { name: "Options for Pretend title" }).first().click();

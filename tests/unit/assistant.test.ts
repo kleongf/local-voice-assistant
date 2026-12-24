@@ -82,7 +82,7 @@ describe("Assistant", () => {
   test("warming up does not get in the way of a real message", async () => {
     void assistant.warmUp();
     expect((await call(0)).prompt[0]!.role).toBe("system");
-    const { chat } = assistant.send(null, "one", quick);
+    const { chat } = assistant.send(null, say("one"), quick);
     const answer = await call(1);
     answer.say("answer");
     answer.finish();
