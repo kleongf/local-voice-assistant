@@ -2,17 +2,18 @@
 
 ## What we are building
 
-A Mac desktop app built with Electron: one window with a chat, a text box, and a mic button. You type or speak a question, and a local model streams back a formatted answer. After first-time setup and the model download, it works with no internet connection.
+A Mac desktop app built with Electron: a sidebar of saved chats, the open conversation, a text box, and a mic button. You type or speak a question, and a local model streams back a formatted answer. After first-time setup and the model download, it works with no internet connection.
 
 **Version 1 is done when:**
 
 - The mic button works both ways: click to start and click to stop, or hold and release.
 - The transcript lands in the text box, where you can fix it before sending.
 - Answers stream, with highlighted code, copy buttons, tables, and rendered equations.
-- You can stop an answer midway, turn thinking on or off, and start a new chat.
+- You can stop an answer midway, and turn thinking on or off.
+- You can keep many chats, switch between them, and search, rename, and delete them. They are still there after a restart.
 - It opens like any other Mac app, and quitting leaves nothing running.
 
-**Not in version 1:** spoken replies, wake words, image input, running code, reading your files, saved chat history, automatic updates, and distribution to other people.
+**Not in version 1:** spoken replies, wake words, image input, running code, reading your files, facts remembered from one chat to another, automatic updates, and distribution to other people.
 
 ## Assumptions to confirm
 
@@ -36,6 +37,7 @@ The MLX libraries we use are Python, so the two models run as Python processes t
 | Desktop app | Electron, `electron-vite` | A real Mac app that can record audio and manage the model processes. `electron-vite` sets up the TypeScript build and live reload. |
 | UI | React, `streamdown` | Streamdown renders Markdown while it is still arriving. Its add-ons cover code highlighting and KaTeX math. |
 | Microphone | Web Audio, built into Electron | Produces the raw samples Parakeet needs, with no extra library or ffmpeg. |
+| Saved chats | SQLite, built into Electron through `node:sqlite` | One local file, with full-text search and no native add-on to compile. Tested in Electron 45.8.2 on Linux. |
 | Chat model | `mlx-lm` | Its built-in server already handles streaming, prompt caching, and separating thinking from the answer. Its Qwen3.5 code skips the checkpoint's vision weights, which we do not need. |
 | Speech to text | `parakeet-mlx` | Runs the requested Parakeet model on the Mac's GPU without NVIDIA's NeMo toolkit. |
 | Packaging | `electron-builder`, `uv` | Builds the `.app`. A bundled copy of `uv` installs the locked Python environment on first launch. |
@@ -90,11 +92,34 @@ The main process sends requests to `mlx_lm.server` and streams the reply to the 
 
   A presence penalty of 1.5 may hurt code, which naturally repeats names. Test 0 against 1.5 in milestone 1.
 - **Answer length.** Set `max_tokens` explicitly, because the server defaults to 512. Start with 4,096, or 16,384 with thinking on.
-- **Conversation length.** Keep about 16,000 tokens of history and drop the oldest turns first, with a notice in the UI.
+- **Conversation length.** Keep about 16,000 tokens of history and leave out the oldest turns first, with a notice in the UI. The full chat stays saved and visible.
 - **Stop.** Closing the stream must end generation in the model server. Verify this rather than assume it.
 - **System prompt.** Short: be concise, label code blocks with a language, write math in `$$` delimiters, and say when unsure.
 
 A 9B model will make arithmetic and factual mistakes. A calculator tool is the first improvement to consider after version 1.
+
+### Saved chats
+
+The sidebar works much like the Claude app: **New chat** at the top, then a search box, then chats grouped by Today, Yesterday, Previous 7 days, and Older.
+
+- **Saving is automatic.** Your message is saved when you send it. The answer is saved about once a second while it streams, so a crash loses very little.
+- **Reopening a chat continues it.** The model gets that chat's earlier messages again. The first reply after switching can be slower, because the model may have to reread them.
+- **Chats are separate.** Nothing from one chat is shown to the model in another.
+- **Titles.** A new chat is named from its first message. After the first answer, Qwen suggests a short title, unless you have already renamed it.
+- **One answer at a time.** You can read other chats while an answer finishes in the background, and the sidebar shows which chat is busy. Sending elsewhere waits until it finishes or you stop it, because two answers at once would be slow and use more memory.
+- **Deleting** asks first, then removes the chat permanently.
+- **Unsent text** is kept separately for each chat. A transcript goes to the chat where you started recording, even if you switch away.
+- **Empty chats** are not saved until the first message.
+
+The database is `chats.db` in the app's data folder, `~/Library/Application Support/`:
+
+| Table | Main columns |
+|---|---|
+| `chats` | id, title, title_is_custom, draft, created_at, updated_at |
+| `messages` | id, chat_id, position, role, content, thinking, status, created_at |
+| `messages_fts` | Full-text index of message content, for search |
+
+`status` is `streaming`, `done`, `stopped`, or `error`. Any message still marked `streaming` at launch is changed to `stopped`. Schema changes are numbered with SQLite's `user_version`, and the file is copied before each upgrade.
 
 ### Privacy and safety
 
@@ -102,6 +127,7 @@ A 9B model will make arithmetic and factual mistakes. A calculator tool is the f
 - The window runs with context isolation and sandboxing on, and Node integration off. It can reach only the few functions the preload script exposes.
 - Only microphone permission is granted, and only to the app's own page.
 - Model output is rendered without raw HTML, under a strict content security policy. Web links open in your normal browser.
+- Chats are stored only on this Mac. The app does not encrypt the file, so it relies on your Mac login and FileVault.
 - Fonts, KaTeX styles, and highlighting files ship with the app instead of loading from a CDN.
 
 ## Memory
@@ -122,10 +148,12 @@ src/
     index.ts         window, permissions, IPC
     models.ts        start, watch, and stop the Python processes
     chat.ts          talk to mlx_lm.server, trim history
+    db.ts            save, load, and search chats
     config.ts        model names, limits, sampling
   preload/index.ts   the API the window may use
   renderer/src/
     App.tsx          chat state and layout
+    Sidebar.tsx      chat list, search, rename, delete
     MicButton.tsx    click and hold behavior
     recorder.ts      microphone to 16 kHz samples
     Message.tsx      Markdown, code, math, thinking section
@@ -139,7 +167,11 @@ tests/
 | Preload function | Purpose |
 |---|---|
 | `onStatus(callback)` | Setup, download, load, ready, and error states |
-| `sendChat(messages, options)` | Start an answer, delivered as a stream of events |
+| `listChats()`, `searchChats(text)` | Fill the sidebar |
+| `openChat(chatId)` | Load one chat's messages |
+| `renameChat(chatId, title)`, `deleteChat(chatId)` | Manage a chat |
+| `saveDraft(chatId, text)` | Keep unsent text |
+| `sendMessage(chatId, text, options)` | Save the message and start an answer, delivered as a stream of events. With no `chatId`, create the chat first |
 | `stopChat()` | End the current answer |
 | `transcribe(samples)` | Return the text of one recording |
 
@@ -149,16 +181,18 @@ Each one ends with something you can run.
 
 1. **Prove the models on your Mac.** Two short Python scripts: one chats with Qwen, one transcribes a recording of your voice. Measure memory, time to first word, tokens per second, and transcription delay.
    *Done when both run together without heavy swapping. If they do not, choose a smaller chat model before building further.*
-2. **Text chat in Electron.** The window, the managed Qwen process, and a UI with streaming, formatting, stop, new chat, and the thinking toggle.
+2. **Text chat in Electron.** The window, the managed Qwen process, and a UI with streaming, formatting, stop, and the thinking toggle.
    *Done when a set of 15 coding, general, and math prompts renders correctly, including half-finished code blocks and equations.*
-3. **Voice.** Recorder, Parakeet process, and the mic button.
+3. **Saved chats.** The database, sidebar, search, rename, delete, and automatic titles.
+   *Done when chats survive a restart and a force-quit during an answer, and switching chats never mixes their messages.*
+4. **Voice.** Recorder, Parakeet process, and the mic button.
    *Done when click and hold both work 20 times in a row, and cancel, quick taps, and denied mic permission behave sensibly.*
-4. **Installable app.** The packaged `.app`, first-launch setup with download progress, clean shutdown, and clear errors.
+5. **Installable app.** The packaged `.app`, first-launch setup with download progress, clean shutdown, and clear errors.
    *Done when a build from a fresh clone installs, runs with Wi-Fi off after setup, and leaves no model process behind after quitting or force-quitting.*
 
 ## Testing
 
-- **Automated:** history trimming, request settings, starting and stopping the model processes, and click-versus-hold timing. These use fake models, so they run anywhere.
+- **Automated:** saving, searching, deleting, and upgrading chats, history trimming, request settings, starting and stopping the model processes, and click-versus-hold timing. These use fake models, so they run anywhere.
 - **On the Mac:** the 15 prompts, plus 10 recorded sentences with technical words such as "NumPy", "async", and "eigenvalue". Parakeet may mishear jargon. If so, `parakeet-mlx` supports boosting chosen words.
 
 ## Main risks
@@ -166,10 +200,11 @@ Each one ends with something you can run.
 | Risk | Response |
 |---|---|
 | Not enough memory, or a fanless MacBook Air slowing down when hot | Milestone 1 measures both first. Fall back to Qwen3.5-4B. |
-| Opening the mic takes a moment, so the first word could be cut off | Show "listening" only once audio arrives, and measure the delay in milestone 3. |
+| Opening the mic takes a moment, so the first word could be cut off | Show "listening" only once audio arrives, and measure the delay in milestone 4. |
 | The packaged app has no mic access | Include `NSMicrophoneUsageDescription`, ask with `systemPreferences.askForMediaAccess`, and test the built app, not only the development version. |
 | Model processes outlive a crashed app | Both Python processes exit when their input pipe from the app closes. |
 | Qwen writes math as `\( \)` or `\[ \]` | Convert those to the delimiters the renderer expects, but never inside code. |
+| `node:sqlite` is a release candidate, so its functions could still change | Keep all database code in `db.ts`. `better-sqlite3` is a close replacement. |
 | MLX and Electron change quickly | Lock versions and update on purpose. |
 
 ## Licenses
