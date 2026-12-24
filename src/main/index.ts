@@ -20,7 +20,10 @@ import {
   SAMPLE_RATE,
   type SetupState,
 } from "@shared/types";
+import { ArtifactServer } from "./artifact-server";
+import { Artifacts } from "./artifacts";
 import { Assistant } from "./assistant";
+import { readCloud } from "./cloud";
 import { ChatStore } from "./db";
 import { ChatModel, SpeechModel } from "./models";
 import { prepare, type SetupPaths } from "./setup";
@@ -213,7 +216,19 @@ function main(): void {
     if (chat.state.state === "ready") void assistant.warmUp();
   }, log);
   const speech = new SpeechModel(statusChanged, log);
-  const assistant = new Assistant(store, (signal) => chat.server(signal), {
+  const dataFolder = app.getPath("userData");
+  const artifacts = new Artifacts(
+    join(dataFolder, "artifacts"),
+    store,
+    () => readCloud(join(dataFolder, "cloud.json")),
+    { onChange: () => send(EVENTS.artifacts, null), log },
+  );
+  const artifactServer = new ArtifactServer(
+    join(import.meta.dirname, "../viewer"),
+    (id) => artifacts.read(id),
+    log,
+  );
+  const assistant = new Assistant(store, artifacts, (signal) => chat.server(signal), {
     onMessage: (message) => send(EVENTS.message, message),
     onChats: (chats) => send(EVENTS.chats, chats),
     log,
@@ -271,6 +286,11 @@ function main(): void {
       ),
     answerAgain: (id, chosen) => assistant.answerAgain(text(id), options(chosen)),
     stopAnswer: (id) => assistant.stop(text(id)),
+    listArtifacts: (id) => artifacts.list(text(id), (artifact) => artifactServer.link(artifact)),
+    showArtifactInFolder: (id) => {
+      const found = store.getArtifact(text(id));
+      if (found) shell.showItemInFolder(artifacts.path(found));
+    },
     askForMicrophone: () =>
       process.platform === "darwin" ? systemPreferences.askForMediaAccess("microphone") : true,
     openMicrophoneSettings: () =>
@@ -311,7 +331,12 @@ function main(): void {
       { role: "windowMenu" },
     ]),
   );
-  createWindow(log);
+  // The window lists artifacts by their address, so the port has to be known.
+  void artifactServer
+    .start()
+    .catch((error: unknown) => log(`[artifact server] ${String(error)}`))
+    .then(() => createWindow(log));
+  void artifacts.sync();
   void startModels();
 
   app.on("activate", () => {
@@ -326,6 +351,8 @@ function main(): void {
   });
   app.on("will-quit", () => {
     assistant.close();
+    artifacts.close();
+    artifactServer.stop();
     chat.stop();
     speech.stop();
     store.close();

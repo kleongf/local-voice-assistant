@@ -11,6 +11,8 @@ import mlx.core as mx
 from mlx.utils import tree_flatten
 
 CHAT_TEMPLATE = (
+    # How mlx-lm recognizes Qwen's way of calling tools.
+    "{# <tool_call>\n<function= #}"
     "{% for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n"
     "{% endfor %}<|im_start|>assistant\n<think>\n"
     "{% if enable_thinking is defined and not enable_thinking %}\n</think>\n\n{% endif %}"
@@ -36,6 +38,7 @@ def build_chat(folder: Path) -> None:
     tokenizer.decoder = decoders.ByteLevel()
     fast = PreTrainedTokenizerFast(tokenizer_object=tokenizer, eos_token="<|im_end|>")
     fast.add_tokens(["<|im_start|>", "<think>", "</think>"], special_tokens=True)
+    fast.add_tokens(["<tool_call>", "</tool_call>"])
     fast.chat_template = CHAT_TEMPLATE
     fast.save_pretrained(folder)
 

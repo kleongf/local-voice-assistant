@@ -1,0 +1,22 @@
+@source "./main.tsx";
+
+.document {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+}
+.document .answer {
+  font-size: 15px;
+}
+.document .answer h1 {
+  font-size: 24px;
+}
+.document .answer h2 {
+  font-size: 19px;
+}
+.document .answer h3 {
+  font-size: 16px;
+}
+.source {
+  padding: 12px 16px 32px;
+}

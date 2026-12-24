@@ -18,6 +18,7 @@ function chat(...contents: string[]): Message[] {
     content,
     thinking: "secret thoughts",
     thinkingMs: 0,
+    steps: [],
     status: "done",
     error: null,
     trimmed: false,
@@ -43,6 +44,13 @@ describe("buildPrompt", () => {
     const { messages, trimmed } = buildPrompt(chat("a", "b", "c".repeat(100_000)), 1000);
     expect(messages.slice(1).map(({ content }) => content[0])).toEqual(["c"]);
     expect(trimmed).toBe(true);
+  });
+
+  test("names the files when the messages that made them are left out", () => {
+    const system = (limit: number) =>
+      buildPrompt(chat("a".repeat(3000), "b", "c"), limit, ["plan.md"]).messages[0]!.content;
+    expect(system(100_000)).not.toContain("plan.md");
+    expect(system(1500)).toContain("plan.md");
   });
 
   test("a growing chat stays in the limit and rarely changes its start", () => {
@@ -82,13 +90,18 @@ describe("streamAnswer", () => {
     const { port } = listening.address() as AddressInfo;
     let text = "";
     const reading: number[] = [];
-    const cutOff = await streamAnswer(
+    const writing: number[] = [];
+    const { cutOff, calls } = await streamAnswer(
       { port, token: "token" },
       [],
       { thinking: false, signal: AbortSignal.timeout(5000) },
-      { onDelta: ({ content }) => (text += content), onReading: (done) => reading.push(done) },
+      {
+        onDelta: ({ content }) => (text += content),
+        onReading: (done) => reading.push(done),
+        onWriting: (tokens) => writing.push(tokens),
+      },
     );
-    return { text, cutOff, reading };
+    return { text, cutOff, reading, writing, calls };
   }
   const delta = (content: string, finish: string | null = null) =>
     `data: ${JSON.stringify({ choices: [{ finish_reason: finish, delta: { content } }] })}\n\n`;
@@ -98,7 +111,22 @@ describe("streamAnswer", () => {
       response.write(": keepalive 0/2000\n\n: keepalive 512/2000\n\n");
       response.end(`${delta("Hel")}${delta("lo", "length")}data: [DONE]\n\n`);
     });
-    expect(result).toEqual({ text: "Hello", cutOff: true, reading: [0, 512] });
+    expect(result).toMatchObject({ text: "Hello", cutOff: true, reading: [0, 512] });
+  });
+
+  test("collects tool calls, and says when one could not be read", async () => {
+    const call = { id: "a", function: { name: "read_file", arguments: "{}" }, type: "function" };
+    const end = (delta: object) =>
+      `data: ${JSON.stringify({ choices: [{ finish_reason: "tool_calls", delta }] })}\n\ndata: [DONE]\n\n`;
+    const result = await run((response) => {
+      response.end(`: keepalive 1/0\n\n: keepalive 2/0\n\n${end({ tool_calls: [call] })}`);
+    });
+    expect(result).toMatchObject({
+      reading: [],
+      writing: [1, 2],
+      calls: [{ id: "a", name: "read_file", arguments: "{}" }],
+    });
+    await expect(run((response) => response.end(end({})))).rejects.toThrow("format wrong");
   });
 
   test("an answer that ends too early is an error", async () => {

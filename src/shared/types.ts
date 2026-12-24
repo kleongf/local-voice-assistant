@@ -11,6 +11,32 @@ export interface Chat {
   busy: boolean;
 }
 
+/** Something the model did with a tool while answering. */
+export interface ToolStep {
+  id: string;
+  name: string;
+  /** What the model asked for, as JSON. */
+  arguments: string;
+  /** What the model was told. */
+  result: string;
+  failed: boolean;
+  artifactId: string | null;
+  /** How much of the message's content came before it. */
+  at: number;
+  /** Steps with the same number were asked for together. */
+  round: number;
+}
+
+/** A file the model made. */
+export interface Artifact {
+  id: string;
+  name: string;
+  /** Works on this computer, while the app is open. */
+  url: string;
+  /** Works for anyone, once the file has been uploaded. */
+  publicUrl: string | null;
+}
+
 export interface Message {
   id: string;
   chatId: string;
@@ -19,12 +45,15 @@ export interface Message {
   /** The model's reasoning, shown in a section that folds away. */
   thinking: string;
   thinkingMs: number;
+  steps: ToolStep[];
   status: MessageStatus;
   error: string | null;
   /** The oldest messages were left out so that the rest would fit. */
   trimmed: boolean;
   /** How much of a long chat the model has read so far, from 0 to 1. */
   reading?: number;
+  /** How many tokens of a tool call the model has written so far. */
+  writing?: number;
   createdAt: number;
 }
 
@@ -83,6 +112,11 @@ export interface AssistantApi {
   answerAgain(chatId: string, options: AnswerOptions): Promise<ChatWithMessages>;
   stopAnswer(chatId: string): Promise<void>;
   onMessage(listener: (message: Message) => void): () => void;
+
+  listArtifacts(chatId: string): Promise<Artifact[]>;
+  /** An artifact was made, changed, or uploaded. */
+  onArtifactsChanged(listener: () => void): () => void;
+  showArtifactInFolder(artifactId: string): Promise<void>;
 
   askForMicrophone(): Promise<boolean>;
   openMicrophoneSettings(): Promise<void>;

@@ -153,10 +153,22 @@ The database is `chats.db` in the app's data folder, `~/Library/Application Supp
 | Table | Main columns |
 |---|---|
 | `chats` | id, title, title_is_custom, draft, created_at, updated_at |
-| `messages` | id, chat_id, position, role, content, thinking, thinking_ms, status, error, trimmed, created_at |
+| `messages` | id, chat_id, position, role, content, thinking, thinking_ms, steps, status, error, trimmed, created_at |
+| `artifacts` | id, chat_id, name, created_at, uploaded_version, deleted |
 | `messages_fts` | Full-text index of message content, for search |
 
 `status` is `waiting`, `streaming`, `done`, `stopped`, or `error`. Any message still marked `waiting` or `streaming` at launch is changed to `stopped`. Schema changes are numbered with SQLite's `user_version`, and the file is copied before each upgrade.
+
+### Artifacts
+
+The model can make files with three tools: `write_file`, `edit_file`, and `read_file`. `mlx_lm.server` already understands Qwen's tool calls, so `assistant.ts` only runs them and lets the model go on, for at most 8 rounds.
+
+- **Each artifact is an ordinary file** in `artifacts/<id>/` in the app's data folder, and belongs to one chat. There is no second copy of its content in the database, so edits made in another program count too.
+- **Every artifact has a page** at `http://127.0.0.1:47821/a/<id>`, which checks for a new version every second. Markdown is formatted, web pages and SVG pictures are shown, and anything else is highlighted as code. The panel in the app shows the same page.
+- **Public links** are optional. After `npm run cloud:setup`, a Cloudflare Worker serves the same page from a Durable Object, which always returns the newest version. Public pages check every 5 seconds, because Cloudflare's free plan allows 100,000 requests a day. Uploads and deletions that fail are repeated until they work.
+- **Another cloud** needs only the three methods of `Cloud` in `artifacts.ts`.
+- **Earlier tool calls stay in the prompt** exactly as they were, so that the model server recognizes what it has read. When they no longer fit, the model is told the names of its files instead.
+- **Web pages made by the model are kept apart.** They run in a sandbox, cannot load or send anything, and cannot leave for another website, so links to other sites do not work inside them.
 
 ### Privacy and safety
 
@@ -164,7 +176,7 @@ The database is `chats.db` in the app's data folder, `~/Library/Application Supp
 - The window runs with context isolation and sandboxing on, and Node integration off. It can reach only the few functions the preload script exposes.
 - Only microphone permission is granted, and only to the app's own page.
 - HTML in an answer is shown as text, pictures are never loaded, and a strict content security policy blocks anything that does not ship with the app. Web links open in your normal browser.
-- Chats are stored only on this Mac. The app does not encrypt the file, so it relies on your Mac login and FileVault.
+- Chats are stored only on this Mac. Artifacts are too, until you connect a cloud. The app does not encrypt the file, so it relies on your Mac login and FileVault.
 - Fonts, KaTeX styles, and highlighting files ship with the app instead of loading from a CDN.
 
 ## Memory
@@ -177,7 +189,10 @@ The models load one after the other, so that their loading peaks do not add up, 
 
 ```
 src/
-  shared/types.ts    what the window and the main process say to each other
+  shared/
+    types.ts         what the window and the main process say to each other
+    artifact-pages.ts  what artifact links answer, here and in the cloud
+  viewer/            the page that shows an artifact
   main/
     index.ts         window, permissions, IPC
     setup.ts         install Python packages, download the models
@@ -185,6 +200,10 @@ src/
     models.ts        start, restart, and stop the two models
     llm.ts           prompts, history limit, streaming
     assistant.ts     one answer at a time, saving, titles
+    tools.ts         the tools the model may use
+    artifacts.ts     files the model makes, and keeping the cloud up to date
+    artifact-server.ts  their pages on this computer
+    cloud.ts         uploads to the Worker
     db.ts            save, load, and search chats
     config.ts        system prompt, limits, sampling
   preload/index.ts   the API the window may use
@@ -196,6 +215,9 @@ src/
     shortcuts.ts     keys that work everywhere in the window
     components/      sidebar, chat, text box, mic button, Markdown
     beautiful-ui/    design tokens and one component, copied from Beautiful UI
+cloud/
+  worker.ts          public artifact links, on Cloudflare
+  setup.js           puts the Worker on your account
 python/
   chat_server.py     Qwen server, with a token, exits when the app does
   transcriber.py     Parakeet process

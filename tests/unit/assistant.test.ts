@@ -1,18 +1,25 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Message } from "@shared/types";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { Artifacts } from "../../src/main/artifacts";
 import { Assistant } from "../../src/main/assistant";
 import { ChatStore } from "../../src/main/db";
 import type { AnswerEvents, PromptMessage } from "../../src/main/llm";
 import * as llm from "../../src/main/llm";
+import type { ToolCall } from "../../src/main/tools";
 
 /** One request to the pretend model, answered by the test. */
 interface Call {
   prompt: PromptMessage[];
   say: (content: string) => void;
-  finish: (cutOff?: boolean) => void;
+  finish: (cutOff?: boolean, calls?: ToolCall[]) => void;
   fail: (error: Error) => void;
 }
 
+let folder: string;
+let artifacts: Artifacts;
 let store: ChatStore;
 let assistant: Assistant;
 let calls: Call[];
@@ -30,13 +37,18 @@ beforeEach(() => {
         calls.push({
           prompt,
           say: (content) => onDelta({ content, thinking: "" }),
-          finish: (cutOff = false) => resolve(cutOff),
+          finish: (cutOff = false, calls = []) => resolve({ cutOff, calls }),
           fail: reject,
         });
       }),
   );
   store = new ChatStore(":memory:");
-  assistant = new Assistant(store, () => Promise.resolve({ port: 1, token: "" }), {
+  folder = mkdtempSync(join(tmpdir(), "assistant-files-"));
+  artifacts = new Artifacts(folder, store, () => Promise.resolve(null), {
+    onChange: () => {},
+    log: () => {},
+  });
+  assistant = new Assistant(store, artifacts, () => Promise.resolve({ port: 1, token: "" }), {
     onMessage: (message) => shown.push(message),
     onChats: () => {},
     log: () => {},
@@ -45,7 +57,9 @@ beforeEach(() => {
 
 afterEach(() => {
   assistant.close();
+  artifacts.close();
   store.close();
+  rmSync(folder, { recursive: true });
   vi.restoreAllMocks();
 });
 
@@ -141,6 +155,57 @@ describe("Assistant", () => {
     assistant.delete(first);
     expect(store.getChat(first)).toBeNull();
     expect((await call(1)).prompt.at(-1)!.content).toBe("second");
+  });
+
+  test("files are made, changed, and remembered as the model wrote them", async () => {
+    const { chat } = assistant.send(null, "make a list", quick);
+    const first = await call(0);
+    first.say("I will make it.\n");
+    const write = { name: "list.md", content: "- milk\n- $5 bread" };
+    first.finish(false, [{ id: "a", name: "write_file", arguments: JSON.stringify(write) }]);
+    const second = await call(1);
+    expect(second.prompt.slice(-2)).toMatchObject([
+      { role: "assistant", content: "I will make it.", tool_calls: [{ id: "a" }] },
+      { role: "tool", content: "Saved list.md. The user can see it.", tool_call_id: "a" },
+    ]);
+    const edit = { name: "list.md", old_text: "milk", new_text: "$& eggs" };
+    second.finish(false, [
+      { id: "b", name: "edit_file", arguments: JSON.stringify({ ...edit, old_text: "tea" }) },
+      { id: "c", name: "edit_file", arguments: JSON.stringify(edit) },
+    ]);
+    const third = await call(2);
+    expect(third.prompt.at(-2)!.content).toMatch(/^Error: old_text was not found/);
+    third.say("\n\nDone.");
+    third.finish();
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    const answer = last(chat.id);
+    expect(answer.content).toBe("I will make it.\n\nDone.");
+    expect(answer.steps.map(({ failed, round }) => [failed, round])).toEqual([
+      [false, 0],
+      [true, 1],
+      [false, 1],
+    ]);
+    const { artifactId } = answer.steps[0]!;
+    expect((await artifacts.read(artifactId!))!.content).toBe("- $& eggs\n- $5 bread");
+
+    assistant.send(chat.id, "thanks", quick);
+    const later = await vi.waitFor(() =>
+      calls.at(-1)!.prompt.at(-1)!.content === "thanks"
+        ? calls.at(-1)!
+        : Promise.reject(new Error("No request yet.")),
+    );
+    // The same start as before, so the model server need not read it again.
+    expect(later.prompt.slice(0, third.prompt.length)).toEqual(third.prompt);
+    expect(later.prompt.at(-2)).toEqual({ role: "assistant", content: "Done." });
+  });
+
+  test("a model that never stops using tools is stopped", async () => {
+    const { chat } = assistant.send(null, "loop", quick);
+    for (let round = 0; round < 8; round++) {
+      (await call(round)).finish(false, [{ id: `${round}`, name: "nonsense", arguments: "{}" }]);
+    }
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    expect(last(chat.id).error).toContain("kept using tools");
   });
 
   test("closing keeps the answer so far", async () => {

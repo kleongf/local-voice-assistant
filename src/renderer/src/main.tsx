@@ -3,13 +3,10 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { listenForShortcuts } from "./shortcuts";
 import { connect } from "./store";
+import { followTheme } from "./theme";
 import "./styles.css";
 
-const dark = matchMedia("(prefers-color-scheme: dark)");
-const applyTheme = () => document.documentElement.classList.toggle("dark", dark.matches);
-dark.addEventListener("change", applyTheme);
-applyTheme();
-
+followTheme();
 listenForShortcuts();
 void connect().then(() => {
   createRoot(document.getElementById("root")!).render(

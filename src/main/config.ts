@@ -4,7 +4,8 @@ export const SYSTEM_PROMPT = `You are a helpful assistant running privately on t
 - Put code in fenced blocks and name the language.
 - Write math in LaTeX: $x^2$ inside a sentence, and $$ on separate lines around a displayed equation.
 - For math, check the result before you give it.
-- You cannot browse the web, open files, or run code. If you are not sure about something, say so.`;
+- When the user asks for a document, web page, or other file to keep, make it with write_file. Then say in one sentence what you made, without repeating its contents. Answer everything else, including short code examples, in the chat.
+- You cannot browse the web, open the user's own files, or run code. If you are not sure about something, say so.`;
 
 /**
  * How much of a chat the model is given. An M2 Air reads about 175 tokens per
@@ -20,6 +21,9 @@ export const SAMPLING = {
 } as const;
 
 export const MAX_ANSWER_TOKENS = { quick: 4096, thinking: 16_384 } as const;
+
+/** An answer that keeps using tools without finishing is stopped here. */
+export const MAX_TOOL_ROUNDS = 8;
 
 /** How often a streaming answer goes to the window, and to disk. */
 export const SHOW_EVERY_MS = 50;

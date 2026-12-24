@@ -1,4 +1,4 @@
-import type { AppStatus, AssistantApi, Chat, Message } from "@shared/types";
+import type { Artifact, AppStatus, AssistantApi, Chat, Message } from "@shared/types";
 import { toast } from "sonner";
 import { create } from "zustand";
 
@@ -24,6 +24,9 @@ interface State {
    */
   pane: number;
   thinking: boolean;
+  /** The files made in the open chat. */
+  artifacts: Artifact[];
+  openArtifactId: string | null;
 }
 
 export const useStore = create<State>(() => ({
@@ -37,6 +40,8 @@ export const useStore = create<State>(() => ({
   messages: [],
   pane: 0,
   thinking: localStorage.getItem(THINKING) === "true",
+  artifacts: [],
+  openArtifactId: null,
 }));
 
 const { getState: get, setState: set } = useStore;
@@ -59,12 +64,36 @@ export async function connect(): Promise<void> {
       messages: messages.map((old) => (old.id === message.id ? message : old)),
     }));
   });
+  api.onArtifactsChanged(() => void loadArtifacts(true));
   const [status, chats] = await Promise.all([api.getStatus(), api.listChats()]);
   set({ status, chats });
 }
 
+/** With `openNew`, shows a file that was just made, if there is room beside the chat. */
+async function loadArtifacts(openNew: boolean): Promise<void> {
+  const { chatId, artifacts: before } = get();
+  if (!chatId) return;
+  const artifacts = await api.listArtifacts(chatId);
+  if (get().chatId !== chatId) return;
+  const made = artifacts.find(({ id }) => !before.some((old) => old.id === id));
+  set({
+    artifacts,
+    ...(openNew && made && window.innerWidth > 900 && { openArtifactId: made.id }),
+  });
+}
+
+export function openArtifact(openArtifactId: string | null): void {
+  set({ openArtifactId });
+}
+
 export function newChat(): void {
-  set(({ pane }) => ({ chatId: null, messages: [], pane: pane + 1 }));
+  set(({ pane }) => ({
+    chatId: null,
+    messages: [],
+    artifacts: [],
+    openArtifactId: null,
+    pane: pane + 1,
+  }));
 }
 
 export async function openChat(chatId: string): Promise<void> {
@@ -74,9 +103,12 @@ export async function openChat(chatId: string): Promise<void> {
   set(({ pane, chats }) => ({
     chatId,
     messages: found.messages,
+    artifacts: [],
+    openArtifactId: null,
     pane: pane + 1,
     chats: chats.map((chat) => (chat.id === chatId ? found.chat : chat)),
   }));
+  await loadArtifacts(false);
 }
 
 /** Returns false if the message could not be sent. */

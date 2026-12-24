@@ -33,6 +33,20 @@ The app is signed for the Mac that built it. To give it to someone else, it woul
 
 Chats are in `~/Library/Application Support/Local Voice Assistant/chats.db`, and the log is in `~/Library/Logs/Local Voice Assistant/`.
 
+## Artifacts
+
+Ask for a document, a web page, or another file, and the model makes it and shows it beside the chat. Ask for changes, and the open page updates by itself. The panel can open the file in your browser, copy its link, or show it in Finder. These links work on your Mac while the app is open.
+
+To also give every artifact a public link, connect a free [Cloudflare](https://dash.cloudflare.com/sign-up) account once:
+
+```sh
+npm run cloud:setup
+```
+
+It opens your browser to sign in, puts a small Worker on your account, and saves its address and key in the app's data folder. From then on, **every artifact, old and new, is uploaded automatically, and anyone who has its link can read it.** The links are long and random, and search engines are asked not to list them. Deleting a chat deletes its artifacts, including the public copies.
+
+To stop uploading, delete `cloud.json` from the app's data folder. To take everything offline, also delete the `assistant-artifacts` Worker in Cloudflare's dashboard.
+
 ## Develop
 
 ```sh

@@ -102,11 +102,12 @@ describe("ChatStore", () => {
   test("refuses chats saved by a newer version", () => {
     store.close();
     const db = new DatabaseSync(path);
+    const { user_version: version } = db.prepare("PRAGMA user_version").get()!;
     db.exec("PRAGMA user_version = 99");
     db.close();
     expect(() => new ChatStore(path)).toThrow("newer version");
     const reset = new DatabaseSync(path);
-    reset.exec("PRAGMA user_version = 1");
+    reset.exec(`PRAGMA user_version = ${Number(version)}`);
     reset.close();
     store = new ChatStore(path);
   });
