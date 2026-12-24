@@ -35,16 +35,34 @@ The MLX libraries we use are Python, so the two models run as Python processes t
 | Part | Library | Why |
 |---|---|---|
 | Desktop app | Electron, `electron-vite` | A real Mac app that can record audio and manage the model processes. `electron-vite` sets up the TypeScript build and live reload. |
-| UI | React, `streamdown` | Streamdown renders Markdown while it is still arriving. Its add-ons cover code highlighting and KaTeX math. |
+| Chat behavior | React, `assistant-ui` | Made for AI chats. Handles the message list, scrolling during streaming, the text box, stop, copy, and the chat list, while our own code keeps the data. |
+| Look | [Beautiful UI](https://beautifului.dev), Tailwind CSS | Designed for agent chats. Its components are copied into the project, so we can edit them. |
+| Formatted answers | `streamdown` | Renders Markdown while it is still arriving. Its add-ons cover code highlighting and KaTeX math, and it plugs into `assistant-ui`. |
 | Microphone | Web Audio, built into Electron | Produces the raw samples Parakeet needs, with no extra library or ffmpeg. |
 | Saved chats | SQLite, built into Electron through `node:sqlite` | One local file, with full-text search and no native add-on to compile. Tested in Electron 45.8.2 on Linux. |
 | Chat model | `mlx-lm` | Its built-in server already handles streaming, prompt caching, and separating thinking from the answer. Its Qwen3.5 code skips the checkpoint's vision weights, which we do not need. |
 | Speech to text | `parakeet-mlx` | Runs the requested Parakeet model on the Mac's GPU without NVIDIA's NeMo toolkit. |
 | Packaging | `electron-builder`, `uv` | Builds the `.app`. A bundled copy of `uv` installs the locked Python environment on first launch. |
 
-Versions checked on 2026-12-24: Electron 45.8.2, electron-vite 6.0.0, electron-builder 26.18.0, streamdown 2.8.4, mlx-lm 0.32.2, parakeet-mlx 0.8.2. Lock them with `package-lock.json` and `uv.lock`.
+Versions checked on 2026-12-24: Electron 45.8.2, electron-vite 6.0.0, electron-builder 26.18.0, streamdown 2.8.4, assistant-ui 0.16.0, mlx-lm 0.32.2, parakeet-mlx 0.8.2. Lock them with `package-lock.json` and `uv.lock`.
 
-**The tradeoff:** Electron uses more memory and disk than a lighter window would, likely a few hundred megabytes of each. That is small next to the models.
+### UI libraries
+
+Kevin suggested Beautiful UI and Emil Kowalski's [`pick-ui-library`](https://github.com/emilkowalski/skills/tree/main/skills/pick-ui-library) skill. The skill's list has no chat library, so `assistant-ui` is our own choice. The smaller pieces follow the skill:
+
+| Need | Library |
+|---|---|
+| Menus, dialogs, and tooltips | Base UI |
+| Short notices, such as "Chat deleted" | Sonner |
+| Shared UI state | Zustand |
+| Conditional class names | clsx |
+| Code highlighting | Shiki, already used by `streamdown` |
+
+Beautiful UI supplies appearance, not behavior. For example, its prompt bar comes with a made-up model list and pretend dictation. We use its design tokens, sidebar, prompt bar, and thinking section, remove the demo content, and connect them to `assistant-ui` and the real microphone. Its sidebar uses an icon set that needs a paid license, so we replace those icons with open source Lucide ones.
+
+### Tradeoff
+
+Electron uses more memory and disk than a lighter window would, likely a few hundred megabytes of each. That is small next to the models.
 
 ## Behavior
 
@@ -154,6 +172,7 @@ src/
   renderer/src/
     App.tsx          chat state and layout
     Sidebar.tsx      chat list, search, rename, delete
+    components/      Beautiful UI pieces, edited for this app
     MicButton.tsx    click and hold behavior
     recorder.ts      microphone to 16 kHz samples
     Message.tsx      Markdown, code, math, thinking section
@@ -192,8 +211,20 @@ Each one ends with something you can run.
 
 ## Testing
 
-- **Automated:** saving, searching, deleting, and upgrading chats, history trimming, request settings, starting and stopping the model processes, and click-versus-hold timing. These use fake models, so they run anywhere.
-- **On the Mac:** the 15 prompts, plus 10 recorded sentences with technical words such as "NumPy", "async", and "eigenvalue". Parakeet may mishear jargon. If so, `parakeet-mlx` supports boosting chosen words.
+Every milestone has to pass its checks before the next one starts.
+
+| Check | What it covers |
+|---|---|
+| Playwright, driving the real Electron window | Sending, streaming, stopping, formatting, saved chats, restarts, and both mic styles. Uses fake models and a recorded sound as the microphone, so it is quick and repeatable. |
+| Playwright screenshots | Light and dark mode, long chats, and small windows, reviewed by eye. |
+| axe, run through Playwright | Accessibility: labels, contrast, and keyboard use. |
+| Vitest | Saving, searching, deleting, and upgrading chats, history trimming, and click-versus-hold timing. |
+| pytest | The Python processes, run with tiny random models: access token, streaming, stopping, and exiting with the app. |
+| TypeScript and ESLint | Type errors and common mistakes. |
+| `python/check_models.py`, on the Mac | Memory, speed, and transcription with the real models. |
+| The packaged app, on the Mac | The same Playwright flow against the built `.app` with the real models. |
+
+Last, a check only Kevin can do: speak 10 sentences with technical words such as "NumPy", "async", and "eigenvalue". Parakeet may mishear jargon. If so, `parakeet-mlx` supports boosting chosen words.
 
 ## Main risks
 
@@ -205,11 +236,12 @@ Each one ends with something you can run.
 | Model processes outlive a crashed app | Both Python processes exit when their input pipe from the app closes. |
 | Qwen writes math as `\( \)` or `\[ \]` | Convert those to the delimiters the renderer expects, but never inside code. |
 | `node:sqlite` is a release candidate, so its functions could still change | Keep all database code in `db.ts`. `better-sqlite3` is a close replacement. |
+| `assistant-ui` marks some of its chat list functions as experimental | Lock the version, and keep chats in our own database so the library can be replaced. |
 | MLX and Electron change quickly | Lock versions and update on purpose. |
 
 ## Licenses
 
-Qwen3.5-9B, `parakeet-mlx`, and `streamdown` are Apache 2.0. Electron and `mlx-lm` are MIT. Parakeet's weights are CC-BY-4.0, so credit NVIDIA if you share the app.
+Qwen3.5-9B, `parakeet-mlx`, and `streamdown` are Apache 2.0. Electron, `mlx-lm`, `assistant-ui`, and Beautiful UI are MIT, and Beautiful UI's notice must stay with its copied files. Parakeet's weights are CC-BY-4.0, so credit NVIDIA if you share the app.
 
 ## Sources
 
