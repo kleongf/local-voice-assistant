@@ -43,6 +43,7 @@ import Markdown from "./Markdown";
 import ProjectCard from "./ProjectCard";
 import SummaryMark from "./SummaryMark";
 import Thinking from "./Thinking";
+import WebCard from "./WebCard";
 
 const SUGGESTIONS = [
   {
@@ -151,11 +152,9 @@ function splitAtSteps(message: Message) {
 
 function StepCard({ artifact }: { artifact?: unknown }) {
   const { step, running } = artifact as ShownStep;
-  return step.project ? (
-    <ProjectCard step={step} running={running} />
-  ) : (
-    <ArtifactCard step={step} />
-  );
+  if (step.web) return <WebCard web={step.web} running={running} />;
+  if (step.project) return <ProjectCard step={step} running={running} />;
+  return <ArtifactCard step={step} />;
 }
 
 function convertStatus(message: Message): NonNullable<ThreadMessageLike["status"]> {
@@ -369,6 +368,7 @@ function Progress({ message }: { message: Message }) {
   if (!isAnswering(message)) return null;
   // The step's own card says what is going on.
   if (step?.project && ["running", "asking"].includes(step.project.state)) return null;
+  if (step?.web?.state === "running") return null;
   let text = step ? "Thinking about the next step" : "Thinking of an answer";
   if (message.compacting) {
     text = "Summarizing earlier messages to make room";

@@ -24,6 +24,7 @@ declare global {
 const api = window.assistant;
 const NEW_CHAT_DRAFT = "new-chat-draft";
 const THINKING = "thinking";
+const WEB = "web";
 
 /** A file added to a message that has not been sent yet. */
 export interface Attachment {
@@ -56,6 +57,8 @@ interface State {
   /** Settings cover the page that is open, which comes back afterwards. */
   settingsOpen: boolean;
   thinking: boolean;
+  /** The model may use the web. */
+  web: boolean;
   /** What fills the model's context in the open chat. */
   context: ContextUse | null;
   /** For a new chat that has no messages yet. */
@@ -82,6 +85,7 @@ export const useStore = create<State>(() => ({
   sidebarOpen: window.innerWidth >= 720,
   settingsOpen: false,
   thinking: localStorage.getItem(THINKING) === "true",
+  web: localStorage.getItem(WEB) !== "false",
   context: null,
   newWork: FIRST_WORK,
   artifacts: [],
@@ -230,14 +234,14 @@ export async function openChat(chatId: string): Promise<void> {
 
 /** Returns false if the message could not be sent. */
 export async function sendMessage(text: string): Promise<boolean> {
-  const { chatId, pane, thinking, workspaceId, newWork } = get();
+  const { chatId, pane, thinking, web, workspaceId, newWork } = get();
   const attached = get().attachments[chatId ?? ""] ?? [];
   const fileIds = attached.flatMap(({ file }) => (file ? [file.id] : []));
   try {
     const sent = await api.sendMessage(
       chatId,
       { text, fileIds, workspaceId, work: newWork },
-      { thinking },
+      { thinking, web },
     );
     if (chatId === null) localStorage.removeItem(NEW_CHAT_DRAFT);
     changeAttachments(chatId, (all) => all.filter((one) => !attached.includes(one)));
@@ -251,10 +255,10 @@ export async function sendMessage(text: string): Promise<boolean> {
 }
 
 export async function answerAgain(): Promise<void> {
-  const { chatId, pane, thinking } = get();
+  const { chatId, pane, thinking, web } = get();
   if (!chatId) return;
   try {
-    const sent = await api.answerAgain(chatId, { thinking });
+    const sent = await api.answerAgain(chatId, { thinking, web });
     if (get().pane === pane) set({ messages: sent.messages });
   } catch (error) {
     showError(error);
@@ -413,4 +417,9 @@ export function saveDraft(chatId: string | null, text: string): void {
 export function setThinking(thinking: boolean): void {
   localStorage.setItem(THINKING, String(thinking));
   set({ thinking });
+}
+
+export function setWeb(web: boolean): void {
+  localStorage.setItem(WEB, String(web));
+  set({ web });
 }

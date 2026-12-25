@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Message, WorkMode } from "@shared/types";
 import { rgPath } from "@vscode/ripgrep";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { Artifacts } from "../../src/main/artifacts";
 import { Assistant } from "../../src/main/assistant";
 import { contextUse } from "../../src/main/context";
@@ -20,6 +20,7 @@ import { ChatStore } from "../../src/main/db";
 import type { AnswerEvents, PromptMessage } from "../../src/main/llm";
 import * as llm from "../../src/main/llm";
 import type { ToolCall } from "../../src/main/tools";
+import { startPretendWeb } from "../fakes/web";
 
 /** One request to the pretend model, answered by the test. */
 interface Call {
@@ -36,14 +37,21 @@ let artifacts: Artifacts;
 let store: ChatStore;
 let assistant: Assistant;
 let calls: Call[];
+let web: Awaited<ReturnType<typeof startPretendWeb>>;
 let shown: Message[];
 
-const quick = { thinking: false };
+const quick = { thinking: false, web: true };
 const say = (text: string, workspaceId: string | null = null, fileIds: string[] = []) => ({
   text,
   workspaceId,
   fileIds,
 });
+
+beforeAll(async () => {
+  web = await startPretendWeb();
+});
+
+afterAll(() => web.close());
 
 beforeEach(() => {
   calls = [];
@@ -73,6 +81,7 @@ beforeEach(() => {
     store,
     artifacts,
     projects,
+    web.access,
     () => Promise.resolve({ port: 1, token: "" }),
     {
       onMessage: (message) => shown.push(message),
@@ -784,5 +793,95 @@ describe("Assistant in a project", () => {
       finish(false, ask("search_files", { text: String(index) }));
     }
     await vi.waitFor(() => expect(last(long).error).toContain("Continue"));
+  });
+
+  test("after reading the web, nothing runs or changes without asking", async () => {
+    store.setAllowed(workspaceId, ["node report.js"]);
+    const id = start("build", true);
+    (await call(0)).finish(false, ask("web_search", { query: "tools" }));
+    expect((await call(1)).prompt.at(-1)!.content).toContain(`${web.origin}/evil`);
+    calls[1]!.finish(false, ask("read_page", { url: `${web.origin}/evil`, looking_for: "tools" }));
+    const page = (await call(2)).prompt.at(-1)!.content;
+    expect(page).toContain("page is about tools");
+    expect(page).not.toMatch(/<\||<tool_call|<\/tool_call/);
+    // Harmless, and allowed by the user from now on. Neither counts any more.
+    calls[2]!.finish(false, ask("run_command", { command: "ls", destructive: false }));
+    const ls = await asking(id);
+    expect(last(id).steps.at(-1)!.project!.reason).toContain("text from the web");
+    assistant.decide(id, ls, "no");
+    const command = { command: "node report.js", destructive: false };
+    (await call(3)).finish(false, ask("run_command", command));
+    const report = await asking(id);
+    expect(last(id).steps.at(-1)!.project!.canAlways).toBeUndefined();
+    assistant.decide(id, report, "no");
+    (await call(4)).say("Done.");
+    calls[4]!.finish();
+    await vi.waitFor(() => expect(last(id).status).toBe("done"));
+
+    // The page is still in the chat, so the next answer has to ask too.
+    const count = calls.length;
+    assistant.send(id, say("go on"), quick);
+    (await call(count)).finish(false, ask("run_command", { command: "ls", destructive: false }));
+    await asking(id);
+  });
+});
+
+describe("Assistant on the web", () => {
+  const ask = (name: string, given: object): ToolCall[] => [
+    { id: "x", name, arguments: JSON.stringify(given) },
+  ];
+
+  test("searches, reads the part that matters, and remembers it", async () => {
+    const { chat } = assistant.send(null, say("How high is the highest tide?"), quick);
+    (await call(0)).finish(false, ask("web_search", { query: "harbour tides" }));
+    const url = `${web.origin}/tides`;
+    (await call(1)).finish(
+      false,
+      ask("read_page", { url, looking_for: "highest tide of the year" }),
+    );
+    const { prompt, say: answer, finish } = await call(2);
+    expect(prompt.at(-1)!.content).toContain("7.3 metres");
+    expect(prompt.at(-1)!.content).toContain("not from the user");
+    answer("7.3 metres.");
+    finish();
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    expect(last(chat.id).steps.map(({ web }) => web)).toMatchObject([
+      { state: "done", query: "harbour tides" },
+      { state: "done", url, title: "Harbour tides", part: true },
+    ]);
+    const count = calls.length;
+    assistant.send(chat.id, say("thanks"), quick);
+    const later = await call(count);
+    expect(later.prompt.slice(0, prompt.length)).toEqual(prompt);
+  });
+
+  test("opens no address that only a page or the model came up with", async () => {
+    const { chat } = assistant.send(null, say("hi"), quick);
+    const before = web.requests.length;
+    (await call(0)).finish(false, ask("read_page", { url: `${web.origin}/tides?q=private` }));
+    expect((await call(1)).prompt.at(-1)!.content).toContain("Use web_search first");
+    expect(web.requests).toHaveLength(before);
+    expect(last(chat.id).steps[0]!.web!.state).toBe("failed");
+  });
+
+  test("sends nothing while the web is off", async () => {
+    const before = web.requests.length;
+    assistant.send(null, say("tides?"), { thinking: false, web: false });
+    const first = await call(0);
+    expect(first.prompt.at(-1)!.content).toMatch(/^\[Web access is off.*\n\ntides\?$/s);
+    first.finish(false, ask("web_search", { query: "tides" }));
+    expect((await call(1)).prompt.at(-1)!.content).toContain("Web access is off");
+    expect(web.requests).toHaveLength(before);
+  });
+
+  test("stops reading when there is no more room", async () => {
+    const url = `${web.origin}/tides`;
+    assistant.send(null, say(`Read ${url}`), quick);
+    for (let round = 0; round < 4; round++) {
+      (await call(round)).finish(false, ask("read_page", { url, looking_for: `note ${round}` }));
+    }
+    expect((await call(4)).prompt.at(-1)!.content).toContain("Answer with what you have");
+    // Downloaded only once.
+    expect(web.requests.filter((path) => path === "/tides").length).toBeLessThanOrEqual(2);
   });
 });

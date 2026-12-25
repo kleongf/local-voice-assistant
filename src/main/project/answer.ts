@@ -15,11 +15,15 @@ const MAX_SHOWN_OUTPUT = 20_000;
 /** What the model is told if a step never got to its end. */
 const INTERRUPTED = "The user stopped this before it was finished.";
 
+const FROM_WEB = "This chat has text from the web, so every change and command asks first.";
+
 export interface Host {
   /** Looked up for every step, because the user can switch while the model works. */
   isAuto: () => boolean;
   /** What the user has allowed from now on. Null if this is not a project. */
   allowed: () => string[] | null;
+  /** Something from the web is in the chat, and may be what the model is following. */
+  hasReadWeb: () => boolean;
   /** Resolves once the user has decided. */
   ask: (step: ToolStep) => Promise<boolean>;
   /** Something small has changed, such as a command's output. */
@@ -129,15 +133,22 @@ export class ProjectAnswer {
     const flagged = action.kind === "command" && action.verdict.tag !== "safe";
     // One that may be destructive always asks, whatever was allowed before.
     const allowed = this.host.allowed();
+    // A page could have told the model to do this, so nothing goes by itself.
+    const fromWeb = this.host.hasReadWeb();
     const mayAlways =
+      !fromWeb &&
       allowed &&
       action.kind === "command" &&
       action.verdict.tag !== "destructive" &&
       !this.unprotected;
-    const asks = !this.host.isAuto() || flagged || this.unprotected;
+    const asks = !this.host.isAuto() || fromWeb || flagged || this.unprotected;
     if (asks && !(mayAlways && allowed.includes(action.command))) {
       if (mayAlways) project.canAlways = true;
-      const reasons = [flagged ? action.verdict.reason : "", this.unprotected].filter(Boolean);
+      const reasons = [
+        flagged ? action.verdict.reason : "",
+        fromWeb ? FROM_WEB : "",
+        this.unprotected,
+      ].filter(Boolean);
       if (reasons.length) project.reason = reasons.join(" ");
       project.state = "asking";
       this.host.save();

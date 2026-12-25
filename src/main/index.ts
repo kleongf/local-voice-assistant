@@ -8,6 +8,7 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  net,
   protocol,
   session,
   shell,
@@ -17,6 +18,7 @@ import { EVENTS, type Request } from "@shared/channels";
 import {
   type AppStatus,
   type AssistantApi,
+  type AnswerOptions,
   type NewMessage,
   MAX_RECORDING_SECONDS,
   SAMPLE_RATE,
@@ -38,9 +40,11 @@ import { contextUse } from "./context";
 import { ChatStore } from "./db";
 import { ChatModel, SpeechModel } from "./models";
 import { Projects } from "./project/projects";
-import { readFileInBackground } from "./read-file";
+import { readFileInBackground, readPageInBackground } from "./read-file";
 import { SettingsFile } from "./settings";
 import { prepare, type SetupPaths } from "./setup";
+import { SEARCH_URL } from "./web/search";
+import type { WebAccess } from "./web/tools";
 
 const APP_ORIGIN = "app://assistant";
 const MAX_MESSAGE_LENGTH = 200_000;
@@ -88,6 +92,18 @@ function setupPaths(): SetupPaths {
     uv: packaged ? join(process.resourcesPath, "uv") : "uv",
     python: process.env.ASSISTANT_PYTHON,
     managed: packaged,
+  };
+}
+
+/** Searches go through Chromium, like those of any browser. */
+function webAccess(): WebAccess {
+  // Tests bring a small web of their own.
+  const testUrl = app.isPackaged ? undefined : process.env.ASSISTANT_SEARCH_URL;
+  return {
+    fetch: (url, init) => net.fetch(url, init),
+    searchUrl: testUrl ?? SEARCH_URL,
+    readPage: readPageInBackground,
+    allowLocal: testUrl !== undefined,
   };
 }
 
@@ -265,13 +281,21 @@ function main(): void {
           `node_modules/@vscode/ripgrep-${process.platform}-${process.arch}/bin/rg`,
         ),
   );
-  const assistant = new Assistant(store, artifacts, projects, (signal) => chat.server(signal), {
-    onMessage: (message) => send(EVENTS.message, message),
-    onChats: (chats) => send(EVENTS.chats, chats),
-    onWorkspaces: (workspaces) => send(EVENTS.workspaces, workspaces),
-    onContext: (chatId) => send(EVENTS.context, chatId),
-    log,
-  });
+  const web = webAccess();
+  const assistant = new Assistant(
+    store,
+    artifacts,
+    projects,
+    web,
+    (signal) => chat.server(signal),
+    {
+      onMessage: (message) => send(EVENTS.message, message),
+      onChats: (chats) => send(EVENTS.chats, chats),
+      onWorkspaces: (workspaces) => send(EVENTS.workspaces, workspaces),
+      onContext: (chatId) => send(EVENTS.context, chatId),
+      log,
+    },
+  );
 
   let preparing = false;
   const startModels = async () => {
@@ -297,9 +321,10 @@ function main(): void {
     }
   };
 
-  const options = (value: unknown) => ({
-    thinking: (value as { thinking?: unknown } | undefined)?.thinking === true,
-  });
+  const options = (value: unknown): AnswerOptions => {
+    const { thinking, web } = (value ?? {}) as Unvalidated<AnswerOptions>;
+    return { thinking: thinking === true, web: web === true };
+  };
   /** Null stands for the main list. */
   const workspace = (id: unknown): string | null => {
     if (id === null) return null;

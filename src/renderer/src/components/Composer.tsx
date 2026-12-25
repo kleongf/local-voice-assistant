@@ -1,11 +1,19 @@
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import clsx from "clsx";
-import { ArrowUp, Lightbulb, Paperclip, Square } from "lucide-react";
+import { ArrowUp, Globe, Lightbulb, type LucideIcon, Paperclip, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useSettings } from "../settings";
 import { useKeys } from "../shortcuts";
-import { attachFiles, detachFile, getDraft, saveDraft, setThinking, useStore } from "../store";
+import {
+  attachFiles,
+  detachFile,
+  getDraft,
+  saveDraft,
+  setThinking,
+  setWeb,
+  useStore,
+} from "../store";
 import { press, registerTextBox, useVoice } from "../voice";
 import { DropArea, FilePicker } from "./FileInput";
 import ContextMeter from "./ContextMeter";
@@ -90,6 +98,7 @@ export default function Composer({ pane }: { pane: number }) {
             <Paperclip size={15} />
           </FilePicker>
           <ThinkingToggle />
+          <WebToggle />
           <span className="flex-1" />
           <ContextMeter />
           <MicButton />
@@ -204,18 +213,52 @@ function useTranscripts(pane: number, input: React.RefObject<HTMLTextAreaElement
 function ThinkingToggle() {
   const thinking = useStore((state) => state.thinking);
   return (
+    <Toggle
+      label="Think first"
+      Icon={Lightbulb}
+      on={thinking}
+      onChange={setThinking}
+      title="Work through the problem before answering. This is slower, and better for hard questions."
+    />
+  );
+}
+
+function WebToggle() {
+  const web = useStore((state) => state.web);
+  return (
+    <Toggle
+      label="Web"
+      Icon={Globe}
+      on={web}
+      onChange={setWeb}
+      title="Lets the model search with DuckDuckGo and read web pages when it needs to. The words it searches for leave your Mac, and the chat shows them."
+    />
+  );
+}
+
+interface ToggleProps {
+  label: string;
+  Icon: LucideIcon;
+  on: boolean;
+  onChange: (on: boolean) => void;
+  title: string;
+}
+
+/** A way of answering that can be on or off. */
+function Toggle({ label, Icon, on, onChange, title }: ToggleProps) {
+  return (
     <button
       type="button"
-      aria-pressed={thinking}
-      title="Work through the problem before answering. This is slower, and better for hard questions."
-      onClick={() => setThinking(!thinking)}
+      aria-pressed={on}
+      title={title}
+      onClick={() => onChange(!on)}
       className={clsx(
         "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium transition-colors duration-150",
-        thinking ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
+        on ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
       )}
     >
-      <Lightbulb size={14} />
-      Think first
+      <Icon size={14} />
+      {label}
     </button>
   );
 }

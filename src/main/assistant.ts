@@ -44,6 +44,7 @@ import { MAX_PROJECT_ROUNDS, MODE_PROMPTS, NEW_PROJECT, NO_HOME, UNDONE } from "
 import type { Projects } from "./project/projects";
 import { wantedHome } from "./project/run";
 import { runTool, TOOLS } from "./tools";
+import { hasReadWeb, isWebTool, WEB_OFF, type WebAccess, WebAnswer } from "./web/tools";
 
 interface Job {
   chatId: string;
@@ -89,6 +90,7 @@ export class Assistant {
     private readonly store: ChatStore,
     private readonly artifacts: Artifacts,
     private readonly projects: Projects,
+    private readonly web: WebAccess,
     private readonly getServer: (signal: AbortSignal) => Promise<ChatServer>,
     private readonly events: Events,
   ) {}
@@ -436,6 +438,18 @@ export class Assistant {
       // For the commands of a chat without a project. Most never need it.
       const chatFolder = project ? "" : this.projects.chatPath(job.chatId);
       let terminal: ProjectAnswer | null = null;
+      const web = new WebAnswer(
+        this.web,
+        message,
+        {
+          enabled: options.web,
+          messages: () => this.store.getMessages(job.chatId),
+          save: () => {
+            if (!this.closed) this.save(message);
+          },
+        },
+        abort.signal,
+      );
       const maxRounds = project ? MAX_PROJECT_ROUNDS : MAX_TOOL_ROUNDS;
       for (let round = 0; ; round++) {
         const contentBefore = message.content.length;
@@ -500,6 +514,11 @@ export class Assistant {
         const steps: ToolStep[] = [];
         for (const call of calls) {
           abort.signal.throwIfAborted();
+          if (isWebTool(call.name)) {
+            steps.push(await web.run(call, at, round));
+            if (this.closed) return false;
+            continue;
+          }
           if (!project && call.name === "run_command") {
             await this.projects.chatFolder(job.chatId);
             terminal ??= await this.startProject(job, chatFolder, "build");
@@ -587,6 +606,7 @@ export class Assistant {
           // The chat may have been moved to another project in the meantime.
           return workspace?.folder === folder ? workspace.allowed : null;
         },
+        hasReadWeb: () => hasReadWeb(store.getMessages(chatId)),
         ask: (step) => this.ask(job, step),
         show: () => {
           if (Date.now() - lastShown < SHOW_EVERY_MS) return;
@@ -659,6 +679,7 @@ export class Assistant {
         isNewProject ? NEW_PROJECT : "",
         folder && undone ? UNDONE : "",
         folder ? MODE_PROMPTS[mode] : "",
+        job.options.web ? "" : WEB_OFF,
         files.context,
       ]
         .filter(Boolean)

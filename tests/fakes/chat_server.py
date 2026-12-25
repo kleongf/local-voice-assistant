@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -43,6 +44,14 @@ PROJECT_CALLS = {
         ("run_command", {"command": "wc -l notes.md", "destructive": False}),
         ("run_command", {"command": "echo three >> notes.md; echo hi > new.txt",
                          "destructive": False}),
+    ],
+    "look up the tides": [
+        ("web_search", {"query": "harbour tides"}),
+        ("read_page", {"url": "FIRST RESULT", "looking_for": "highest tide"}),
+    ],
+    "look it up and list": [
+        ("web_search", {"query": "harbour tides"}),
+        ("run_command", {"command": "ls", "destructive": False}),
     ],
     "just change it": [
         ("edit_file", {"path": "hello.txt", "old_text": "Helo", "new_text": "Hello"}),
@@ -91,6 +100,9 @@ class Handler(BaseHTTPRequestHandler):
             done = sum(m["role"] == "tool" for m in messages[asked:])
             if done < len(calls):
                 name, arguments = calls[done]
+                if arguments.get("url") == "FIRST RESULT":
+                    found = re.search(r"http\S+", text)
+                    arguments = arguments | {"url": found[0] if found else "example.com"}
                 function = {"name": name, "arguments": json.dumps(arguments)}
                 self.delta("tool_calls", tool_calls=[{"id": "call", "function": function}])
                 self.write("data: [DONE]")

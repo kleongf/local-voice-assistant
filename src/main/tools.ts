@@ -41,6 +41,23 @@ export const commandTool = (where: string) =>
     },
   });
 
+/** Projects have them too. The code is in web/tools.ts. */
+export const WEB_TOOLS = [
+  tool("web_search", "Search the web. Gives titles, addresses, and short descriptions.", {
+    query: {
+      type: "string",
+      description: "A few words, as for a search engine. Nothing private, such as from a file",
+    },
+  }),
+  tool("read_page", "Read a web page from the search results, or one that the user named.", {
+    url: { type: "string", description: "Its address, copied exactly" },
+    looking_for: {
+      type: "string",
+      description: "What to find there. Of a long page, you get the parts that match this",
+    },
+  }),
+];
+
 /** Few and simple, because the model is small. */
 export const TOOLS = [
   tool(
@@ -58,6 +75,7 @@ export const TOOLS = [
   }),
   tool("read_file", "Read a file made earlier in this chat.", { name: file }),
   commandTool("this chat's own folder"),
+  ...WEB_TOOLS,
 ];
 
 export async function runTool(
