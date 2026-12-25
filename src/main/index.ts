@@ -32,9 +32,11 @@ import { ArtifactServer } from "./artifact-server";
 import { Artifacts } from "./artifacts";
 import { Assistant } from "./assistant";
 import { readCloud } from "./cloud";
+import { contextUse } from "./context";
 import { ChatStore } from "./db";
 import { ChatModel, SpeechModel } from "./models";
 import { readFileInBackground } from "./read-file";
+import { SettingsFile } from "./settings";
 import { prepare, type SetupPaths } from "./setup";
 
 const APP_ORIGIN = "app://assistant";
@@ -220,6 +222,10 @@ function main(): void {
   mkdirSync(app.getPath("userData"), { recursive: true });
   const store = new ChatStore(join(app.getPath("userData"), "chats.db"));
 
+  const settings = new SettingsFile(join(app.getPath("userData"), "settings.json"), log);
+  // Also decides the look of menus, and of artifacts, which are pages of their own.
+  nativeTheme.themeSource = settings.current.mode;
+
   const status = (): AppStatus => ({ setup, chat: chat.state, speech: speech.state });
   const statusChanged = () => send(EVENTS.status, status());
   const chat = new ChatModel(() => {
@@ -243,6 +249,7 @@ function main(): void {
     onMessage: (message) => send(EVENTS.message, message),
     onChats: (chats) => send(EVENTS.chats, chats),
     onWorkspaces: (workspaces) => send(EVENTS.workspaces, workspaces),
+    onContext: (chatId) => send(EVENTS.context, chatId),
     log,
   });
 
@@ -280,6 +287,10 @@ function main(): void {
     return id as string;
   };
   const handlers: Handlers = {
+    getSettings: () => settings.current,
+    changeSettings: (changes) => {
+      nativeTheme.themeSource = settings.change(changes).mode;
+    },
     getStatus: status,
     retrySetup: startModels,
     listChats: () => store.listChats(),
@@ -363,6 +374,16 @@ function main(): void {
     },
     answerAgain: (id, chosen) => assistant.answerAgain(text(id), options(chosen)),
     stopAnswer: (id) => assistant.stop(text(id)),
+    getContext: (id, workspaceId) => ({
+      ...contextUse(
+        store,
+        id === null ? null : text(id),
+        workspaceId === null ? null : text(workspaceId),
+      ),
+      compacting: id !== null && assistant.compacting === id,
+    }),
+    compactChat: (id) => assistant.compact(text(id)),
+    getUsage: () => store.listUsage(),
     listArtifacts: (id) => artifacts.list(text(id), (artifact) => artifactServer.link(artifact)),
     showArtifactInFolder: (id) => {
       const found = store.getArtifact(text(id));
@@ -379,6 +400,7 @@ function main(): void {
       if (!(samples instanceof Float32Array) || samples.length > limit) {
         throw new Error("Invalid recording.");
       }
+      store.addUsage({ speechSeconds: samples.length / SAMPLE_RATE });
       return speech.transcribe(samples);
     },
   };
@@ -393,7 +415,22 @@ function main(): void {
   limitPermissions();
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: "appMenu" },
+      {
+        role: "appMenu",
+        submenu: [
+          { role: "about" },
+          { type: "separator" },
+          { label: "Settings…", click: () => send(EVENTS.openSettings, null) },
+          { type: "separator" },
+          { role: "services" },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "unhide" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
       { role: "editMenu" },
       {
         label: "View",

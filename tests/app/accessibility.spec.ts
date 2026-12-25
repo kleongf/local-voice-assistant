@@ -24,6 +24,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     };
     await expect(app.microphone).toBeEnabled();
     await check("welcome");
+    await app.page.getByRole("button", { name: /^Context:/ }).click();
+    await check("context");
+    await app.page.keyboard.press("Escape");
 
     await app.page.getByRole("button", { name: "Think first" }).click();
     await app.send("show formatting");
@@ -76,6 +79,14 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.page.getByRole("menuitem", { name: "Archive" }).click();
     await app.chat("Archived chats").click();
     await check("archive");
+
+    await app.page.getByRole("button", { name: "Settings", exact: true }).click();
+    await app.page.getByRole("radio", { name: "Custom" }).click();
+    await check("settings");
+    await app.page.getByRole("region", { name: "Usage by day" }).scrollIntoViewIfNeeded();
+    await app.page.getByText("Show as a table").click();
+    await check("usage");
+    await app.page.getByRole("radio", { name: "Ocean" }).click();
 
     await app.page.getByRole("button", { name: "New chat", exact: true }).click();
 

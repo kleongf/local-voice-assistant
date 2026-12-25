@@ -11,20 +11,35 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import type { Message, ToolStep } from "@shared/types";
-import { ArrowDown, Check, Copy, FileText, RotateCcw } from "lucide-react";
+import {
+  ArrowDown,
+  Check,
+  Code,
+  Copy,
+  FileText,
+  MessageCircleQuestion,
+  RotateCcw,
+  Sigma,
+} from "lucide-react";
 import type { ReactNode } from "react";
+import { tone } from "../colors";
 import { answerAgain, openWorkspace, sendMessage, stopAnswer, useStore } from "../store";
 import { useVoice } from "../voice";
 import ArtifactCard from "./ArtifactCard";
 import Composer from "./Composer";
 import FileChip from "./FileChip";
 import Markdown from "./Markdown";
+import SummaryMark from "./SummaryMark";
 import Thinking from "./Thinking";
 
 const SUGGESTIONS = [
-  "Write a Python function that checks whether a string is a palindrome.",
-  "Solve x² − 5x + 6 = 0 and show the steps.",
-  "What is the difference between TCP and UDP?",
+  {
+    prompt: "Write a Python function that checks whether a string is a palindrome.",
+    Icon: Code,
+    hue: 160,
+  },
+  { prompt: "Solve x² − 5x + 6 = 0 and show the steps.", Icon: Sigma, hue: 293 },
+  { prompt: "What is the difference between TCP and UDP?", Icon: MessageCircleQuestion, hue: 50 },
 ];
 
 const isAnswering = ({ status }: Message) => status === "waiting" || status === "streaming";
@@ -156,16 +171,22 @@ function Header() {
 
 function Welcome() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-5">
+    <div className="welcome flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-5">
       <h2 className="text-[22px] font-semibold tracking-[-0.02em]">What can I help with?</h2>
       <div className="flex w-full max-w-110 flex-col gap-2">
-        {SUGGESTIONS.map((prompt) => (
+        {SUGGESTIONS.map(({ prompt, Icon, hue }) => (
           <ThreadPrimitive.Suggestion
             key={prompt}
             prompt={prompt}
             send={false}
-            className="rounded-card bg-surface px-3.5 py-2.5 text-left text-[13px] text-ink-2 shadow-btn transition-colors duration-150 hover:bg-hover hover:text-ink"
+            className="flex items-center gap-3 rounded-card bg-surface px-3 py-2.5 text-left text-[13px] text-ink-2 shadow-btn transition-colors duration-150 hover:bg-hover hover:text-ink"
           >
+            <span
+              style={tone(hue)}
+              className="tone-tile flex size-7 shrink-0 items-center justify-center rounded-[8px]"
+            >
+              <Icon size={15} />
+            </span>
             {prompt}
           </ThreadPrimitive.Suggestion>
         ))}
@@ -200,18 +221,24 @@ function UserMessage() {
   const id = useAuiState((state) => state.message.id);
   const files = useStore((state) => state.messages.find((message) => message.id === id)?.files);
   return (
-    <MessagePrimitive.Root className="flex flex-col items-end gap-1.5">
-      {files && files.length > 0 && (
-        <ul aria-label="Attached files" className="flex max-w-[85%] flex-wrap justify-end gap-1.5">
-          {files.map((file) => (
-            <FileChip key={file.id} name={file.name} />
-          ))}
-        </ul>
-      )}
-      <div className="max-w-[85%] rounded-xl bg-field px-3.5 py-2 text-[14px] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
-        <MessagePrimitive.Parts />
-      </div>
-    </MessagePrimitive.Root>
+    <>
+      <SummaryMark messageId={id} />
+      <MessagePrimitive.Root className="flex flex-col items-end gap-1.5">
+        {files && files.length > 0 && (
+          <ul
+            aria-label="Attached files"
+            className="flex max-w-[85%] flex-wrap justify-end gap-1.5"
+          >
+            {files.map((file) => (
+              <FileChip key={file.id} name={file.name} />
+            ))}
+          </ul>
+        )}
+        <div className="max-w-[85%] rounded-xl bg-accent-tint px-3.5 py-2 text-(length:--text) leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <MessagePrimitive.Parts />
+        </div>
+      </MessagePrimitive.Root>
+    </>
   );
 }
 
@@ -293,7 +320,9 @@ function Progress({ message }: { message: Message }) {
   const alone = useStore((state) => state.chats.filter((chat) => chat.busy).length < 2);
   if (!isAnswering(message)) return null;
   let text = "Thinking of an answer";
-  if (message.writing !== undefined) {
+  if (message.compacting) {
+    text = "Summarizing earlier messages to make room";
+  } else if (message.writing !== undefined) {
     // A token is about three quarters of a word.
     text = `Writing a file: about ${Math.round(message.writing * 0.75)} words so far`;
   } else if (message.reading !== undefined) {

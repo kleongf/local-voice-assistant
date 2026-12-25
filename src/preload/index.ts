@@ -20,5 +20,7 @@ contextBridge.exposeInMainWorld("assistant", {
   onChatsChanged: listen(EVENTS.chats),
   onWorkspacesChanged: listen(EVENTS.workspaces),
   onMessage: listen(EVENTS.message),
+  onContextChanged: listen(EVENTS.context),
   onArtifactsChanged: listen(EVENTS.artifacts),
+  onOpenSettings: listen(EVENTS.openSettings),
 });

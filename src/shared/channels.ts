@@ -1,5 +1,7 @@
 /** Names of the messages between the window and the main process. */
 export const REQUESTS = [
+  "getSettings",
+  "changeSettings",
   "getStatus",
   "retrySetup",
   "listChats",
@@ -19,6 +21,9 @@ export const REQUESTS = [
   "sendMessage",
   "answerAgain",
   "stopAnswer",
+  "getContext",
+  "compactChat",
+  "getUsage",
   "listArtifacts",
   "showArtifactInFolder",
   "askForMicrophone",
@@ -33,5 +38,7 @@ export const EVENTS = {
   chats: "event:chats",
   workspaces: "event:workspaces",
   message: "event:message",
+  context: "event:context",
   artifacts: "event:artifacts",
+  openSettings: "event:open-settings",
 } as const;

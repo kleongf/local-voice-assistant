@@ -1,11 +1,13 @@
 import { fitsWhole, MAX_INSTRUCTIONS } from "@shared/files";
 import type { FileInfo, Workspace } from "@shared/types";
-import { FileText, LoaderCircle, Plus, SquarePen, Trash2, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { FileText, Folder, LoaderCircle, Plus, SquarePen, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { fileTone, workspaceTone } from "../colors";
 import { addFile, deleteWorkspace, newChat, openChat, showError, useStore } from "../store";
 import DeleteDialog, { type Question } from "./DeleteDialog";
 import { DropArea, FilePicker } from "./FileInput";
 import PageFrame from "./PageFrame";
+import Part from "./Part";
 
 const SAVE_AFTER_MS = 500;
 
@@ -19,15 +21,22 @@ export default function WorkspacePage({ id }: { id: string }) {
 }
 
 function Page({ workspace }: { workspace: Workspace }) {
+  const workspaces = useStore((state) => state.workspaces);
   const [question, setQuestion] = useState<Question | null>(null);
   return (
     <PageFrame title="Workspace">
       <div className="flex items-center gap-2">
+        <span
+          style={workspaceTone(workspaces, workspace)}
+          className="tone-tile flex size-9 shrink-0 items-center justify-center rounded-card"
+        >
+          <Folder size={18} />
+        </span>
         <NameBox workspace={workspace} />
         <button
           type="button"
           onClick={() => newChat(workspace.id)}
-          className="flex h-8 shrink-0 items-center gap-1.5 rounded-control bg-ink px-3 text-[13px] font-medium text-surface hover:opacity-90"
+          className="flex h-8 shrink-0 items-center gap-1.5 rounded-control bg-accent-fill px-3 text-[13px] font-medium text-on-accent hover:opacity-90"
         >
           <SquarePen size={14} /> New chat here
         </button>
@@ -68,38 +77,13 @@ function NameBox({ workspace }: { workspace: Workspace }) {
         else if (name !== workspace.name) save(workspace.id, { name });
       }}
       onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-      className="-ml-2 min-w-0 flex-1 rounded-[8px] bg-transparent px-2 py-1 text-[22px] font-semibold tracking-[-0.02em] hover:bg-hover focus:bg-field"
+      className="min-w-0 flex-1 rounded-[8px] bg-transparent px-2 py-1 text-[22px] font-semibold tracking-[-0.02em] hover:bg-hover focus:bg-field"
     />
   );
 }
 
 function save(id: string, changes: { name?: string; instructions?: string }): void {
   window.assistant.updateWorkspace(id, changes).catch(showError);
-}
-
-function Part({
-  title,
-  about,
-  action,
-  children,
-}: {
-  title: string;
-  about: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section aria-label={title}>
-      <div className="mb-2.5 flex items-end gap-3">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[14px] font-semibold">{title}</h2>
-          <p className="text-[12.5px] text-ink-3">{about}</p>
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
 }
 
 function Instructions({ workspace: { id, instructions } }: { workspace: Workspace }) {
@@ -184,7 +168,7 @@ function Files({ workspace: { id, files } }: { workspace: Workspace }) {
 function FileRow({ file, whole }: { file: FileInfo; whole: boolean }) {
   return (
     <li className="flex h-11 items-center gap-2.5 px-3">
-      <FileText size={15} className="shrink-0 text-ink-3" />
+      <FileText size={15} style={fileTone(file.name)} className="tone-ink shrink-0" />
       <span title={file.name} className="min-w-0 flex-1 truncate text-[13px]">
         {file.name}
       </span>

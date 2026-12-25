@@ -88,7 +88,7 @@ One button supports both styles, decided by how long it is pressed:
 
 States are `idle -> opening -> recording -> transcribing -> idle`. Other rules:
 
-- **Control+M does the same as the button,** whether tapped or held. It is not a Command shortcut because macOS does not report when a letter is released while Command is down.
+- **Control+M does the same as the button,** whether tapped or held. It can be changed in settings, but not to a Command shortcut, because macOS does not report when a letter is released while Command is down.
 - Enter finishes a recording without sending it, so the text can be checked first. A second Enter sends.
 - Escape cancels and discards the recording.
 - Losing the pointer or window focus during a hold stops the recording.
@@ -125,8 +125,8 @@ The main process sends requests to `mlx_lm.server` and streams the reply to the 
   The card suggests a presence penalty of 1.5 with thinking off. We use 0, because code has to repeat names.
 - **Answer length.** Set `max_tokens` explicitly, because the server defaults to 512. We use 4,096, or 16,384 with thinking on.
 - **Conversation length.** This Mac reads about 175 tokens per second, so rereading a long chat is the slowest thing the app does. Three things keep that rare and short:
-  - The model gets at most about 8,000 tokens of history, by an estimate that runs high. The full chat stays saved and visible, and a notice says when old messages were left out.
-  - The model server remembers what it has read, as long as the next prompt starts the same way. So a chat that outgrows the limit is cut to half of it at once, instead of losing one message every turn.
+  - The model gets at most about 8,000 tokens of history, by an estimate that runs high. The full chat stays saved and visible. Older messages are replaced by a summary, as described under [Long chats](#long-chats).
+  - The model server remembers what it has read, as long as the next prompt starts the same way. So a chat changes its start rarely, and by a lot at once.
   - The server keeps the last few chats, up to 512 MB, so that writing a title or visiting another chat does not push this one out.
 
   While a long chat is read, the window shows how far it has got.
@@ -165,6 +165,22 @@ This Mac reads about 175 tokens per second, so files cannot simply all go into e
 
 The search matches words, not meanings, so a question in other words than the file uses can miss. An embedding model would find those, at the cost of more memory and another download.
 
+### Long chats
+
+A chat that fills up is compacted: the model summarizes it, and from then on reads the summary in place of the older messages. All messages stay saved and visible, and a line in the chat shows where the summary takes over.
+
+- **When.** After an answer, once the chat takes 80% of the 8,000 tokens. The model still remembers the chat then, so it only has to write the summary, and nobody is waiting. A new message interrupts it. If a chat is too long before an answer, it is compacted first, and the chat says so.
+- **What stays.** The newest messages, word for word, up to a quarter of the room, and the last exchange even if it is longer. The summary has at most 700 tokens and goes at the end of the system prompt. The next summary replaces it, and is told to carry over what still matters.
+- **Afterwards** the model reads the shorter chat once in the background, so that the next answer starts quickly.
+- **If it fails,** the oldest messages are left out, and a notice says so. The same notice appears in chats that were already longer than the limit before they were first summarized.
+- **The context view,** beside the microphone, shows how full the context is and what fills it, and can compact a chat right away. Its numbers are the app's own estimates, which run high.
+
+A summary by a 4B model can lose details. Exact numbers and code from far back are better pasted again.
+
+### Usage
+
+The settings page shows messages sent, tokens written and read, and recorded time for each day. The model server reports the tokens. For an answer that was stopped, the app counts them itself. Tokens that the model still remembered are not counted as read, and neither is what it reads when the app opens. The counts are in a table of their own, so deleting a chat does not change them. Days before this was added only have their messages.
+
 ### Database
 
 The database is `chats.db` in the app's data folder, `~/Library/Application Support/`:
@@ -172,11 +188,12 @@ The database is `chats.db` in the app's data folder, `~/Library/Application Supp
 | Table | Main columns |
 |---|---|
 | `workspaces` | id, name, instructions, created_at |
-| `chats` | id, workspace_id, title, title_is_custom, draft, archived, created_at, updated_at |
+| `chats` | id, workspace_id, title, title_is_custom, draft, archived, summary, summary_through, summary_partial, created_at, updated_at |
 | `messages` | id, chat_id, position, role, content, thinking, thinking_ms, steps, status, error, trimmed, context, sources, created_at |
 | `files` | id, name, size, tokens, workspace_id or message_id, created_at |
 | `passages`, `passages_fts` | The text of the files in pieces, and its index |
 | `artifacts` | id, chat_id, name, created_at, uploaded_version, deleted |
+| `usage` | day, messages, read, written, speech_seconds |
 | `messages_fts` | Full-text index of message content, for search |
 
 `status` is `waiting`, `streaming`, `done`, `stopped`, or `error`. Any message still marked `waiting` or `streaming` at launch is changed to `stopped`. Schema changes are numbered with SQLite's `user_version`, and the file is copied before each upgrade.
@@ -191,6 +208,17 @@ The model can make files with three tools: `write_file`, `edit_file`, and `read_
 - **Another cloud** needs only the three methods of `Cloud` in `artifacts.ts`.
 - **Earlier tool calls stay in the prompt** exactly as they were, so that the model server recognizes what it has read. When they no longer fit, the model is told the names of its files instead.
 - **Web pages made by the model are kept apart.** They run in a sandbox, cannot load or send anything, and cannot leave for another website, so links to other sites do not work inside them.
+
+### Settings and colors
+
+Settings cover the page that is open, and closing them brings it back.
+
+- **One file.** `settings.json` in the app's data folder, written by the main process. A value that makes no sense is ignored, so a damaged file cannot stop the app. Settings are loaded before the first drawing, so the window never flashes in other colors.
+- **Adding a setting** takes three lines in `shared/settings.ts`: its type, its default, and its check. A new shortcut is one line in `ACTIONS` and one in `shortcuts.ts`, and appears on the page by itself.
+- **A palette is three numbers:** two OKLCH hues and a tint. `styles.css` mixes every color from them, with fixed lightness, so text stays readable at any hue. A test measures the contrast at 36 hues and in gray, in light and dark, and asks for at least 4.5 to 1.
+- **Color carries meaning** where it can: files are colored by their type, workspaces each have their own color, and the main button and your own messages use the palette.
+- **Light and dark** also apply to menus and artifacts, through Electron's `nativeTheme`. The artifact panel gets the palette in the part of its address after the `#`, which is never sent to a server and is not in copied links.
+- **Shortcuts are matched by the place of the key,** because Option changes the letters. Keys needed for typing, keys of macOS, and keys already in use are refused, with the reason.
 
 ### Privacy and safety
 
@@ -212,6 +240,8 @@ The models load one after the other, so that their loading peaks do not add up, 
 ```
 src/
   shared/
+    settings.ts      settings, palettes, and shortcuts, with their defaults
+    days.ts          local dates, for the usage page
     types.ts         what the window and the main process say to each other
     artifact-pages.ts  what artifact links answer, here and in the cloud
   viewer/            the page that shows an artifact
@@ -227,10 +257,12 @@ src/
     artifact-server.ts  their pages on this computer
     cloud.ts         uploads to the Worker
     context.ts       which files, and which parts of them, the model gets
+    compact.ts       when and how a long chat is summarized
     passages.ts      cut texts into passages, pick words to search for
     extract.ts       text out of PDFs, Word documents, and text files
     read-file.ts     run extract.ts in its own thread
     db.ts            save, load, and search chats, workspaces, and files
+    settings.ts      save and load the settings
     config.ts        system prompt, limits, sampling
   preload/index.ts   the API the window may use
   renderer/src/
@@ -238,8 +270,12 @@ src/
     voice.ts         recording states, and where the text goes
     press.ts         click or hold
     recorder.ts      microphone to 16 kHz samples
-    shortcuts.ts     keys that work everywhere in the window
-    components/      sidebar, chat, workspace, archive, text box, mic button, Markdown
+    shortcuts.ts     what each shortcut does
+    keys.ts          read, show, and check shortcuts
+    settings.ts      the settings, as the window sees them
+    theme.ts         put the mode and palette on the page
+    colors.ts        colors of files and workspaces
+    components/      sidebar, chat, workspace, archive, settings, text box, mic button, Markdown
     beautiful-ui/    design tokens and one component, copied from Beautiful UI
 cloud/
   worker.ts          public artifact links, on Cloudflare

@@ -3,12 +3,13 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { listenForShortcuts } from "./shortcuts";
 import { connect } from "./store";
-import { followTheme } from "./theme";
+import { loadSettings } from "./settings";
+import { followSettings } from "./theme";
 import "./styles.css";
 
-followTheme();
 listenForShortcuts();
-void connect().then(() => {
+void Promise.all([loadSettings(), connect()]).then(() => {
+  followSettings();
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <App />

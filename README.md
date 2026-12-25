@@ -13,7 +13,19 @@ Group chats into a workspace to give them shared instructions and files. Attach 
 
 Short files are read in full. Long ones are searched for the words in your question, and the answer says when only parts were read.
 
+## Settings
+
+Open settings from the bottom of the sidebar, the menu bar, or with Command+Comma:
+
+- **Appearance:** light, dark, or the same as your Mac; seven palettes, or one mixed from a color you pick; and the text size.
+- **Writing:** send with Enter or Command+Enter, and show or hide the keys under the text box.
+- **Shortcuts:** click one and press the new keys.
+
+They are saved in `settings.json`, in the same folder as your chats.
+
 ## Keyboard
+
+These are the keys the app starts with. Enter, Shift+Enter, and Escape are fixed, except that Command+Enter can send instead.
 
 | Keys | What they do |
 |---|---|
@@ -22,6 +34,11 @@ Short files are read in full. Long ones are searched for the words in your quest
 | Control+M | Microphone. Tap to start and tap to stop, or hold while you speak. |
 | Escape | Throw the recording away, or stop the answer |
 | Command+N | New chat |
+| Command+K | Search chats |
+| Command+B | Show or hide the sidebar |
+| Shift+Command+T | Turn "Think first" on or off |
+| Shift+Command+L | Switch between light and dark |
+| Command+Comma | Open or close settings |
 
 ## Install
 
