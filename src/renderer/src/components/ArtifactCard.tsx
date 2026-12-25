@@ -1,5 +1,6 @@
 import type { ToolStep } from "@shared/types";
 import { FileText, TriangleAlert } from "lucide-react";
+import { fileTone } from "../colors";
 import { openArtifact, useStore } from "../store";
 
 const DONE: Record<string, string> = {
@@ -28,7 +29,12 @@ export default function ArtifactCard({ step }: { step: ToolStep }) {
       onClick={() => openArtifact(open ? null : artifact.id)}
       className="my-2 flex w-full max-w-90 items-center gap-3 rounded-card bg-surface px-3.5 py-2.5 text-left shadow-btn transition-colors duration-150 hover:bg-hover"
     >
-      <FileText size={18} className="shrink-0 text-ink-3" />
+      <span
+        style={fileTone(artifact.name)}
+        className="tone-tile flex size-8 shrink-0 items-center justify-center rounded-[8px]"
+      >
+        <FileText size={17} />
+      </span>
       <span className="min-w-0">
         <span className="block truncate text-[13.5px] font-medium">{artifact.name}</span>
         <span className="block text-[12px] text-ink-3">

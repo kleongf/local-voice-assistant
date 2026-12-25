@@ -35,6 +35,7 @@ import { readCloud } from "./cloud";
 import { ChatStore } from "./db";
 import { ChatModel, SpeechModel } from "./models";
 import { readFileInBackground } from "./read-file";
+import { SettingsFile } from "./settings";
 import { prepare, type SetupPaths } from "./setup";
 
 const APP_ORIGIN = "app://assistant";
@@ -220,6 +221,10 @@ function main(): void {
   mkdirSync(app.getPath("userData"), { recursive: true });
   const store = new ChatStore(join(app.getPath("userData"), "chats.db"));
 
+  const settings = new SettingsFile(join(app.getPath("userData"), "settings.json"), log);
+  // Also decides the look of menus, and of artifacts, which are pages of their own.
+  nativeTheme.themeSource = settings.current.mode;
+
   const status = (): AppStatus => ({ setup, chat: chat.state, speech: speech.state });
   const statusChanged = () => send(EVENTS.status, status());
   const chat = new ChatModel(() => {
@@ -280,6 +285,10 @@ function main(): void {
     return id as string;
   };
   const handlers: Handlers = {
+    getSettings: () => settings.current,
+    changeSettings: (changes) => {
+      nativeTheme.themeSource = settings.change(changes).mode;
+    },
     getStatus: status,
     retrySetup: startModels,
     listChats: () => store.listChats(),
@@ -393,7 +402,22 @@ function main(): void {
   limitPermissions();
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: "appMenu" },
+      {
+        role: "appMenu",
+        submenu: [
+          { role: "about" },
+          { type: "separator" },
+          { label: "Settings…", click: () => send(EVENTS.openSettings, null) },
+          { type: "separator" },
+          { role: "services" },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "unhide" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
       { role: "editMenu" },
       {
         label: "View",

@@ -1,3 +1,5 @@
+import type { Settings } from "./settings";
+
 export type MessageStatus = "waiting" | "streaming" | "done" | "stopped" | "error";
 
 export interface Chat {
@@ -132,6 +134,11 @@ export interface AppStatus {
 
 /** Everything the window can ask the main process to do. */
 export interface AssistantApi {
+  getSettings(): Promise<Settings>;
+  changeSettings(changes: Partial<Settings>): Promise<void>;
+  /** Settings was chosen in the menu bar. */
+  onOpenSettings(listener: () => void): () => void;
+
   getStatus(): Promise<AppStatus>;
   onStatus(listener: (status: AppStatus) => void): () => void;
   retrySetup(): Promise<void>;

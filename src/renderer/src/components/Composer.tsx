@@ -3,7 +3,8 @@ import clsx from "clsx";
 import { ArrowUp, Lightbulb, Paperclip, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { MICROPHONE_KEYS } from "../shortcuts";
+import { useSettings } from "../settings";
+import { useKeys } from "../shortcuts";
 import { attachFiles, detachFile, getDraft, saveDraft, setThinking, useStore } from "../store";
 import { press, registerTextBox, useVoice } from "../voice";
 import { DropArea, FilePicker } from "./FileInput";
@@ -21,6 +22,7 @@ const roundButton =
  */
 export default function Composer({ pane }: { pane: number }) {
   const phase = useVoice((state) => state.phase);
+  const { sendKeys, keyHints } = useSettings();
   const input = useRef<HTMLTextAreaElement>(null);
   useDraft();
   useTranscripts(pane, input);
@@ -29,7 +31,13 @@ export default function Composer({ pane }: { pane: number }) {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     // While recording, Enter finishes it. The text can be checked before a
     // second Enter sends it.
-    if (phase === "recording" && !event.repeat) press(event.timeStamp);
+    if (phase === "recording") {
+      event.preventDefault();
+      if (!event.repeat) press(event.timeStamp);
+      return;
+    }
+    // This Enter only starts a new line.
+    if (sendKeys === "command-enter" && !event.metaKey && !event.ctrlKey) return;
     const answering = useStore.getState().messages.at(-1)?.status;
     const { attachments, chatId } = useStore.getState();
     const reading = attachments[chatId ?? ""]?.some(({ file }) => !file);
@@ -41,13 +49,14 @@ export default function Composer({ pane }: { pane: number }) {
 
   return (
     <DropArea onFiles={attach} className="mx-auto w-full max-w-180 px-5 pb-3">
-      <ComposerPrimitive.Root className="flex flex-col gap-1.5 rounded-[14px] border border-line bg-surface p-1.5 shadow-card transition-[border-color] duration-150 focus-within:border-line-strong">
+      <ComposerPrimitive.Root className="flex flex-col gap-1.5 rounded-[14px] border border-line bg-surface p-1.5 shadow-card transition-[border-color] duration-150 focus-within:border-accent">
         <Attachments />
         <ComposerPrimitive.Input
           ref={input}
           autoFocus
           rows={1}
           maxRows={10}
+          submitMode={sendKeys === "enter" ? "enter" : "ctrlEnter"}
           onKeyDown={onKeyDown}
           // Pasted files are handled here instead.
           addAttachmentOnPaste={false}
@@ -66,7 +75,7 @@ export default function Composer({ pane }: { pane: number }) {
                 ? "Writing down what you said…"
                 : "Ask anything…"
           }
-          className="min-h-7 w-full resize-none bg-transparent px-2 py-1.5 text-[14px] leading-5 text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3"
+          className="min-h-7 w-full resize-none bg-transparent px-2 py-1.5 text-(length:--text) leading-[1.45] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3"
         />
         <div className="flex items-center gap-1">
           <FilePicker
@@ -83,10 +92,10 @@ export default function Composer({ pane }: { pane: number }) {
           <AuiIf condition={(state) => !state.thread.isRunning}>
             <ComposerPrimitive.Send
               aria-label="Send"
-              title="Send (Enter)"
+              title={`Send (${SEND_LABELS[sendKeys]})`}
               className={clsx(
                 roundButton,
-                "bg-ink text-surface disabled:bg-line-strong disabled:text-ink-2",
+                "bg-accent-fill text-on-accent disabled:bg-line-strong disabled:text-ink-2",
               )}
             >
               <ArrowUp size={16} strokeWidth={2.4} />
@@ -96,17 +105,19 @@ export default function Composer({ pane }: { pane: number }) {
             <ComposerPrimitive.Cancel
               aria-label="Stop answering"
               title="Stop answering (Esc)"
-              className={clsx(roundButton, "bg-ink text-surface")}
+              className={clsx(roundButton, "bg-accent-fill text-on-accent")}
             >
               <Square size={11} fill="currentColor" strokeWidth={0} />
             </ComposerPrimitive.Cancel>
           </AuiIf>
         </div>
       </ComposerPrimitive.Root>
-      <Shortcuts recording={phase === "recording"} />
+      {(keyHints || phase === "recording") && <Shortcuts recording={phase === "recording"} />}
     </DropArea>
   );
 }
+
+const SEND_LABELS = { enter: "Enter", "command-enter": "⌘ Enter" };
 
 const attach = (files: File[]) => void attachFiles(files);
 
@@ -206,6 +217,8 @@ function ThinkingToggle() {
 }
 
 function Shortcuts({ recording }: { recording: boolean }) {
+  const sendKeys = useSettings((settings) => settings.sendKeys);
+  const microphone = useKeys("microphone");
   return (
     <p className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[11.5px] text-ink-3">
       {recording ? (
@@ -215,9 +228,9 @@ function Shortcuts({ recording }: { recording: boolean }) {
         </>
       ) : (
         <>
-          <Shortcut keys="Enter">send</Shortcut>
-          <Shortcut keys="⇧ Enter">new line</Shortcut>
-          <Shortcut keys={MICROPHONE_KEYS}>tap or hold to talk</Shortcut>
+          <Shortcut keys={SEND_LABELS[sendKeys]}>send</Shortcut>
+          <Shortcut keys={sendKeys === "enter" ? "⇧ Enter" : "Enter"}>new line</Shortcut>
+          <Shortcut keys={microphone}>tap or hold to talk</Shortcut>
         </>
       )}
     </p>

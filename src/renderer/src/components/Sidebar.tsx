@@ -12,12 +12,15 @@ import {
   Pencil,
   Plus,
   Search,
+  Settings,
   SquarePen,
   Trash2,
   X,
 } from "lucide-react";
 import { Fragment, type ReactNode, useDeferredValue, useEffect, useRef, useState } from "react";
 import GlideMenu from "../beautiful-ui/GlideMenu";
+import { workspaceTone } from "../colors";
+import { useKeys } from "../shortcuts";
 import {
   archiveChat,
   createWorkspace,
@@ -27,6 +30,8 @@ import {
   openArchive,
   openChat,
   openWorkspace,
+  setSettingsOpen,
+  setSidebarOpen,
   useStore,
 } from "../store";
 import DeleteDialog, { type Question } from "./DeleteDialog";
@@ -42,18 +47,18 @@ const EXPANDED_WIDTH = 240;
 const iconButton =
   "no-drag flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover-2 hover:text-ink";
 
-export default function Sidebar({
-  collapsed,
-  onCollapse,
-}: {
-  collapsed: boolean;
-  onCollapse: (collapsed: boolean) => void;
-}) {
+export default function Sidebar() {
+  const open = useStore((state) => state.sidebarOpen);
+  const settingsOpen = useStore((state) => state.settingsOpen);
+  const newChatKeys = useKeys("newChat");
+  const searchKeys = useKeys("search");
+  const sidebarKeys = useKeys("sidebar");
+  const settingsKeys = useKeys("settings");
   const chats = useStore((state) => state.chats);
   const [query, setQuery] = useState("");
   const results = useSearch(query, chats);
   const workspaces = useStore((state) => state.workspaces);
-  const page = useStore((state) => state.page);
+  const page = useStore((state) => (state.settingsOpen ? "settings" : state.page));
   const [question, setQuestion] = useState<Question | null>(null);
   const askToDelete = (chat: Chat) =>
     setQuestion({
@@ -63,24 +68,36 @@ export default function Sidebar({
     });
   const current = chats.filter((chat) => !chat.archived);
 
-  if (collapsed) {
+  if (!open) {
     return (
       <div className="drag flex w-13 shrink-0 flex-col items-center gap-1 bg-page pt-12">
         <button
           type="button"
           aria-label="Show sidebar"
+          title={`Show sidebar (${sidebarKeys})`}
           className={iconButton}
-          onClick={() => onCollapse(false)}
+          onClick={() => setSidebarOpen(true)}
         >
           <PanelLeft size={17} />
         </button>
         <button
           type="button"
           aria-label="New chat"
+          title={`New chat (${newChatKeys})`}
           className={iconButton}
           onClick={() => newChat()}
         >
-          <SquarePen size={17} />
+          <SquarePen size={17} className="text-accent-ink" />
+        </button>
+        <button
+          type="button"
+          aria-label="Settings"
+          title={`Settings (${settingsKeys})`}
+          aria-pressed={settingsOpen}
+          className={clsx(iconButton, "mt-auto mb-2")}
+          onClick={() => setSettingsOpen(!settingsOpen)}
+        >
+          <Settings size={17} />
         </button>
       </div>
     );
@@ -96,16 +113,23 @@ export default function Sidebar({
         <button
           type="button"
           aria-label="Hide sidebar"
+          title={`Hide sidebar (${sidebarKeys})`}
           className={iconButton}
-          onClick={() => onCollapse(true)}
+          onClick={() => setSidebarOpen(false)}
         >
           <PanelLeft size={17} />
         </button>
       </div>
 
       <GlideGroup>
-        <button type="button" data-row onClick={() => newChat()} className={rowClass(false)}>
-          <SquarePen size={16} className="mr-2 shrink-0 text-ink-2" />
+        <button
+          type="button"
+          data-row
+          title={`New chat (${newChatKeys})`}
+          onClick={() => newChat()}
+          className={rowClass(false)}
+        >
+          <SquarePen size={16} className="mr-2 shrink-0 text-accent-ink" />
           <span className="text-[13.5px] font-medium text-ink">New chat</span>
         </button>
       </GlideGroup>
@@ -120,6 +144,7 @@ export default function Sidebar({
           onKeyDown={(event) => event.key === "Escape" && setQuery("")}
           placeholder="Search chats"
           aria-label="Search chats"
+          title={`Search chats (${searchKeys})`}
           className="ml-2 min-w-0 flex-1 bg-transparent text-[13px] text-ink placeholder:text-ink-3"
         />
         {query && (
@@ -149,9 +174,9 @@ export default function Sidebar({
           </>
         )}
       </div>
-      {current.length < chats.length && (
-        <div className="shrink-0 border-t border-line py-1.5">
-          <GlideGroup>
+      <div className="shrink-0 border-t border-line py-1.5">
+        <GlideGroup>
+          {current.length < chats.length && (
             <button
               type="button"
               data-row
@@ -162,9 +187,20 @@ export default function Sidebar({
               <Archive size={15} className="mr-2 shrink-0 text-ink-3" />
               <span className="text-[13px] text-ink-2">Archived chats</span>
             </button>
-          </GlideGroup>
-        </div>
-      )}
+          )}
+          <button
+            type="button"
+            data-row
+            title={`Settings (${settingsKeys})`}
+            aria-current={settingsOpen ? "page" : undefined}
+            onClick={() => setSettingsOpen(!settingsOpen)}
+            className={rowClass(settingsOpen)}
+          >
+            <Settings size={15} className="mr-2 shrink-0 text-ink-3" />
+            <span className="text-[13px] text-ink-2">Settings</span>
+          </button>
+        </GlideGroup>
+      </div>
       <DeleteDialog question={question} onClose={() => setQuestion(null)} />
     </nav>
   );
@@ -226,7 +262,9 @@ function Workspaces({
   const [closed, setClosed] = useState<string[]>(
     () => JSON.parse(localStorage.getItem(CLOSED) ?? "[]") as string[],
   );
-  const openPage = useStore((state) => (state.page === "workspace" ? state.workspaceId : null));
+  const openPage = useStore((state) =>
+    state.page === "workspace" && !state.settingsOpen ? state.workspaceId : null,
+  );
   const toggle = (id: string) => {
     const next = closed.includes(id) ? closed.filter((one) => one !== id) : [...closed, id];
     localStorage.setItem(CLOSED, JSON.stringify(next));
@@ -259,9 +297,15 @@ function Workspaces({
                   aria-label={`Chats in ${workspace.name}`}
                   aria-expanded={open}
                   onClick={() => toggle(workspace.id)}
-                  className="-ml-1 flex size-6 shrink-0 items-center justify-center text-ink-3 hover:text-ink"
+                  style={workspaceTone(workspaces, workspace)}
+                  className="tone-ink -ml-1 flex size-6 shrink-0 items-center justify-center"
                 >
-                  <Folder size={15} className="group-hover/row:hidden" />
+                  <Folder
+                    size={15}
+                    fill="currentColor"
+                    fillOpacity={0.2}
+                    className="group-hover/row:hidden"
+                  />
                   <ChevronRight
                     size={14}
                     className={clsx(
@@ -313,7 +357,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function rowClass(active: boolean): string {
   return clsx(
     "relative z-10 mx-2 flex min-h-8 items-center rounded-[8px] px-2 text-left",
-    active && "bg-hover-2 group-hover/glide:bg-transparent",
+    active && "bg-accent-tint group-hover/glide:bg-transparent",
   );
 }
 
@@ -328,7 +372,7 @@ function ChatRow({
   indented?: boolean;
   onDelete: (chat: Chat) => void;
 }) {
-  const active = useStore((state) => state.chatId === chat.id);
+  const active = useStore((state) => state.chatId === chat.id && !state.settingsOpen);
   const [renaming, setRenaming] = useState(false);
 
   if (renaming) return <RenameBox chat={chat} onDone={() => setRenaming(false)} />;
@@ -346,7 +390,7 @@ function ChatRow({
         <span
           className={clsx(
             "block truncate text-[13.5px] font-medium",
-            active ? "text-ink" : "text-ink-2",
+            active ? "text-accent-ink" : "text-ink-2",
           )}
         >
           {chat.title}

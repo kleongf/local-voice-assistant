@@ -5,7 +5,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Streamdown } from "streamdown";
 import { plugins, preprocess, remarkPlugins, SHIKI_THEMES } from "../renderer/src/markdown";
-import { followTheme } from "../renderer/src/theme";
+import { followPage } from "./look";
 import "../renderer/src/styles.css";
 import "./viewer.css";
 
@@ -151,7 +151,7 @@ function asCodeBlock(content: string, language: string): string {
   return `${fence}${language}\n${content}\n${fence}`;
 }
 
-followTheme();
+followPage();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Viewer />

@@ -1,36 +1,55 @@
-import { newChat } from "./store";
+import { type Action, keysFor } from "@shared/settings";
+import { actionFor, keysOf, showKeys } from "./keys";
+import { changeSettings, useSettings } from "./settings";
+import {
+  newChat,
+  searchChats,
+  setSettingsOpen,
+  setSidebarOpen,
+  setThinking,
+  useStore,
+} from "./store";
+import { isDark } from "./theme";
 import { cancel, interrupt, press, release, useVoice } from "./voice";
 
-/**
- * Control+M works like the microphone button: tap it to start and stop, or
- * hold it while speaking. It cannot use Command, because macOS does not say
- * when a letter is released while Command is down.
- */
-export const MICROPHONE_KEYS = "⌃M";
+/** The keys of an action, as they are shown on screen. */
+export function useKeys(action: Action): string {
+  return useSettings((settings) => showKeys(keysFor(settings, action)));
+}
 
-let microphoneKeyDown = false;
+const RUN: Record<Action, (event: KeyboardEvent) => void> = {
+  /** Works like the microphone button: tap to start and stop, or hold while speaking. */
+  microphone: ({ code, timeStamp }) => {
+    microphoneKey = code;
+    press(timeStamp);
+  },
+  newChat: () => newChat(),
+  search: searchChats,
+  sidebar: () => setSidebarOpen(!useStore.getState().sidebarOpen),
+  thinking: () => setThinking(!useStore.getState().thinking),
+  mode: () => changeSettings({ mode: isDark(useSettings.getState()) ? "light" : "dark" }),
+  settings: () => setSettingsOpen(!useStore.getState().settingsOpen),
+};
+
+/** The microphone key that is down, without its modifiers. */
+let microphoneKey: string | null = null;
 
 /** Keys that work wherever the cursor is. Enter belongs to the text box. */
 export function listenForShortcuts(): void {
   window.addEventListener("keydown", (event) => {
-    const { ctrlKey, metaKey, altKey, shiftKey, code, repeat } = event;
-    if (code === "KeyM" && ctrlKey && !metaKey && !altKey && !shiftKey) {
-      event.preventDefault();
-      if (repeat) return;
-      microphoneKeyDown = true;
-      press(event.timeStamp);
-    } else if (code === "KeyN" && metaKey && !ctrlKey && !altKey && !shiftKey) {
-      event.preventDefault();
-      newChat();
-    }
+    const keys = keysOf(event);
+    const action = keys && actionFor(useSettings.getState(), keys);
+    if (!action) return;
+    event.preventDefault();
+    if (!event.repeat) RUN[action](event);
   });
   window.addEventListener("keyup", ({ code, timeStamp }) => {
-    if (code !== "KeyM" || !microphoneKeyDown) return;
-    microphoneKeyDown = false;
+    if (code !== microphoneKey) return;
+    microphoneKey = null;
     release(timeStamp);
   });
   window.addEventListener("blur", () => {
-    microphoneKeyDown = false;
+    microphoneKey = null;
     interrupt();
   });
   // Before other uses of Escape, such as stopping an answer.

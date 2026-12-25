@@ -16,7 +16,7 @@ export default function SetupScreen({ setup }: { setup: SetupState }) {
             <button
               type="button"
               onClick={() => void window.assistant.retrySetup()}
-              className="mt-4 h-8 rounded-control bg-ink px-3 text-[13px] font-medium text-surface"
+              className="mt-4 h-8 rounded-control bg-accent-fill px-3 text-[13px] font-medium text-on-accent"
             >
               Try again
             </button>
