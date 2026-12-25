@@ -8,6 +8,7 @@ const NAMES: Record<ContextKind, string> = {
   instructions: "Built-in instructions and tools",
   workspace: "Workspace instructions and files",
   summary: "Summary of earlier messages",
+  quotes: "Your older messages, word for word",
   files: "Attached files",
   messages: "Messages",
 };

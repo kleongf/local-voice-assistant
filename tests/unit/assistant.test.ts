@@ -527,6 +527,48 @@ describe("Assistant", () => {
       expect(last(id).trimmed).toBe(true);
     });
 
+    test("the user's own short messages stay word for word, however often it is summarized", async () => {
+      const id = store.createChat("Boats").id;
+      const talk = (question: string) => {
+        store.addMessage(id, "user", question, "done");
+        store.addMessage(id, "assistant", long("answer", 1500), "done");
+      };
+      const compact = async (index: number) => {
+        assistant.compact(id);
+        const request = await call(index);
+        request.say("- The boat is called Kestrle.");
+        request.finish();
+        const reading = await call(index + 1);
+        reading.finish();
+        await vi.waitFor(() => expect(assistant.busy).toBe(false));
+        return { request, system: reading.prompt[0]!.content };
+      };
+      talk("My boat is called Kestrel.");
+      store.saveContext(store.getMessages(id)[0]!.id, "[from a file]");
+      talk(long("a log", 400));
+      talk("It has 2 masts.");
+      const first = await compact(0);
+      const before = "<message>\nMy boat is called Kestrel.\n</message>\n[…]";
+      expect(first.system).toContain(before);
+      expect(first.system).not.toContain("[from a file]");
+      // Still there in full, so not quoted.
+      expect(first.system).not.toContain("2 masts");
+
+      talk("No, 3 masts.");
+      talk("And now?");
+      const second = await compact(2);
+      expect(second.request.prompt[0]!.content).toContain(before);
+      expect(second.system).toContain(
+        `${before}\n<message>\nIt has 2 masts.\n</message>\n<message>\nNo, 3 masts.\n</message>`,
+      );
+      expect(contextUse(store, id, null).quotes).toEqual([
+        "My boat is called Kestrel.",
+        null,
+        "It has 2 masts.",
+        "No, 3 masts.",
+      ]);
+    });
+
     test("a short chat is not summarized", async () => {
       const id = chatWith(200, 200);
       expect(() => assistant.compact(id)).toThrow("not enough");
@@ -555,8 +597,11 @@ describe("Assistant", () => {
       expect(after.used).toBeLessThan(before.used - 2000);
       expect(size("summary")).toBeGreaterThan(0);
       expect(size("files")).toBe(0);
+      expect(after.parts.reduce((sum, { tokens }) => sum + tokens, 0)).toBe(after.used);
       expect(after).toMatchObject({
         summary: "- Ada",
+        // The first question is too long to be quoted.
+        quotes: [],
         summarizedBefore: store.getMessages(id)[2]!.id,
         canCompact: false,
       });

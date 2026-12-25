@@ -10,26 +10,35 @@ const percent = async (app: App) =>
  */
 const long = "count messages ".padEnd(6000, "lorem ipsum ");
 
-test("a chat that fills up is summarized, and stays whole on screen", async ({ app }) => {
+test("a chat that fills up is summarized, and stays whole on screen", async ({ app }, info) => {
   await app.open();
   const empty = await percent(app);
+  await app.send("My boat is called Kestrel.");
+  await expect(app.answers.last()).toContainText("You said:");
+  await expect(app.chat("Pretend title")).toBeVisible();
   await app.send(`first ${long}`);
-  await expect(app.answers.last()).toContainText("I can see 1 messages.");
+  await expect(app.answers.last()).toContainText("I can see 3 messages.");
   await expect.poll(() => percent(app)).toBeGreaterThan(empty + 20);
   await app.send(`second ${long}`);
-  await expect(app.answers.last()).toContainText("I can see 3 messages.");
+  await expect(app.answers.last()).toContainText("I can see 5 messages.");
   await app.send(`third ${long}`);
   await expect(markIn(app)).toBeVisible({ timeout: 20_000 });
   await markIn(app).click();
   await expect(app.page.getByText("The user is called Ada.")).toBeVisible();
+  const words = app.page.locator("section").filter({ hasText: "Your messages, word for word" });
+  await expect(words.getByText("My boat is called Kestrel.")).toBeVisible();
   await expect(app.page.getByText(/^first count/)).toBeVisible();
+  await app.page.screenshot({ path: info.outputPath("summary.png") });
 
   await meter(app).click();
   await expect(app.page.getByText("Summary of earlier messages")).toBeVisible();
+  await expect(app.page.getByText("Your older messages, word for word")).toBeVisible();
+  await app.page.screenshot({ path: info.outputPath("context.png") });
   await expect(app.page.getByRole("button", { name: "Not enough to summarize" })).toBeDisabled();
   await app.page.keyboard.press("Escape");
   await app.send("show instructions");
   await expect(app.answers.last()).toContainText("The user is called Ada.");
+  await expect(app.answers.last()).toContainText("My boat is called Kestrel.");
 
   await app.close();
   await app.open();

@@ -198,7 +198,8 @@ export interface NewMessage {
   work?: Work;
 }
 
-export type ContextKind = "instructions" | "workspace" | "summary" | "files" | "messages";
+export type ContextKind =
+  "instructions" | "workspace" | "summary" | "quotes" | "files" | "messages";
 
 /** What the model would read if the chat went on now. All sizes are estimates. */
 export interface ContextUse {
@@ -210,6 +211,8 @@ export interface ContextUse {
   parts: { kind: ContextKind; tokens: number }[];
   /** What the model gets in place of the messages before `summarizedBefore`. */
   summary: string | null;
+  /** Older messages of the user that it still reads word for word. Null marks a gap. */
+  quotes: (string | null)[];
   /** The first message that is still read word for word. */
   summarizedBefore: string | null;
   /** There is enough to summarize right now. */

@@ -8,12 +8,14 @@ import {
   messagePrompt,
   type PromptMessage,
   promptTokens,
+  recapOf,
 } from "./llm";
+import { quotesFrom, type Said } from "./quotes";
 
 /*
  * A chat that gets too long is compacted: the model summarizes it, and from
- * then on gets the summary in place of the older messages. All messages stay
- * saved and visible.
+ * then on gets the summary in place of the older messages, along with the user's
+ * own short ones. All messages stay saved and visible.
  */
 
 const REQUEST = `Summarize this whole conversation for yourself, because you will soon lose the older messages and have to carry on from the summary alone.
@@ -54,16 +56,22 @@ export function planCompacting(
     system,
     tools,
     earlier,
+    said,
     partial,
-  }: { system: string; tools: object[]; earlier: Earlier; partial: boolean },
+  }: { system: string; tools: object[]; earlier: Earlier; said: Said[]; partial: boolean },
   history: SavedMessage[],
   question?: HistoryMessage,
 ): CompactPlan | null {
   const lastQuestion = history.findLastIndex(({ role }) => role === "user");
   if (lastQuestion < 0) return null;
 
+  const quoteTokens = (quotes: Earlier["quotes"]) =>
+    estimateTokens(recapOf({ summary: "-", quotes }));
   const room = Math.max(
-    HISTORY_TOKENS - estimateTokens(system + JSON.stringify(tools)) - MAX_SUMMARY_TOKENS,
+    HISTORY_TOKENS -
+      estimateTokens(system + JSON.stringify(tools)) -
+      MAX_SUMMARY_TOKENS -
+      quoteTokens(quotesFrom(said, history.at(-1)!.position)),
     0,
   );
   const asked = question ? sizeOf([question]) : 0;
@@ -79,7 +87,11 @@ export function planCompacting(
     keepFrom = index;
   }
   if (keepFrom === 0) return null;
-  if (!question && sizeOf(history.slice(0, keepFrom)) < WORTH_COMPACTING) return null;
+  const through = history[keepFrom - 1]!.position;
+  // What is quoted afterwards takes room again.
+  const quoted = quoteTokens(quotesFrom(said, through)) - quoteTokens(earlier.quotes);
+  const saved = sizeOf(history.slice(0, keepFrom)) - quoted;
+  if (!question && saved < WORTH_COMPACTING) return null;
 
   // Starts exactly like the last prompt, which the model server remembers, so
   // that the model hardly has to read anything.
@@ -93,7 +105,7 @@ export function planCompacting(
   const messages = [...last.messages, ...history.slice(lastQuestion + 1).flatMap(messagePrompt)];
   return {
     messages: [...messages, { role: "user", content: REQUEST }],
-    through: history[keepFrom - 1]!.position,
+    through,
     partial: partial || last.trimmed,
     used: promptTokens(messages) + estimateTokens(JSON.stringify(tools)),
   };

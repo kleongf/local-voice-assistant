@@ -26,6 +26,13 @@ export const COMPACT_FROM = 0.8 * HISTORY_TOKENS;
 /** The longest summary the model may write. */
 export const MAX_SUMMARY_TOKENS = 700;
 
+/**
+ * How much of the user's own older messages stays word for word beside the
+ * summary, and the longest one that does.
+ */
+export const QUOTES_TOKENS = 900;
+export const MAX_QUOTE_TOKENS = 200;
+
 /** How much of the files sent with a message goes in front of it. */
 export const QUESTION_FILE_TOKENS = 3000;
 

@@ -26,6 +26,8 @@ export interface HistoryMessage extends Pick<PromptMessage, "role" | "content"> 
 export interface Earlier {
   fileNames?: string[];
   summary?: string;
+  /** The user's own words, beside the summary. See quotes.ts. */
+  quotes?: (string | null)[];
 }
 
 export interface TokensUsed {
@@ -113,6 +115,21 @@ export function promptTokens(prompt: PromptMessage[]): number {
   );
 }
 
+/** What stands in place of the messages that the model no longer gets. */
+export function recapOf({ summary, quotes = [] }: Earlier): string {
+  if (!summary) return "";
+  const intro = "\n\nThe first part of this chat is not shown any more.";
+  const recap = `Your summary of it:\n<summary>\n${summary}\n</summary>`;
+  if (!quotes.length) return `${intro} ${recap}`;
+  const said = quotes.map((text) => (text === null ? "[…]" : `<message>\n${text}\n</message>`));
+  return (
+    `${intro} These are the user's own messages from it, word for word and oldest first. ` +
+    "You have already answered them. […] stands for messages that were left out.\n" +
+    `${said.join("\n")}\n\n${recap}\n` +
+    "The summary may contain mistakes. Where it differs from the user's messages, trust the messages."
+  );
+}
+
 /**
  * Turn a saved chat into a prompt, leaving out the oldest messages if it is
  * too long. Earlier reasoning is never included, as Qwen recommends.
@@ -129,17 +146,15 @@ export function buildPrompt(
   system: string,
   history: HistoryMessage[],
   limit = HISTORY_TOKENS,
-  { fileNames = [], summary = "" }: Earlier = {},
+  earlier: Earlier = {},
   tools: object[] = TOOLS,
 ): { messages: PromptMessage[]; trimmed: boolean; kept: HistoryMessage[] } {
   const usable = history
     .map((message) => ({ message, role: message.role, prompt: messagePrompt(message) }))
     .filter(({ prompt }) => prompt.length > 0);
   const sizes = usable.map(({ prompt }) => promptTokens(prompt));
-  const recap = summary
-    ? "\n\nThe first part of this chat is not shown any more. Your summary of it:\n" +
-      `<summary>\n${summary}\n</summary>`
-    : "";
+  const { fileNames = [], summary } = earlier;
+  const recap = recapOf(earlier);
   const room = Math.max(limit - estimateTokens(system + recap + JSON.stringify(tools)), 0);
   let used = 0;
   let start = 0;

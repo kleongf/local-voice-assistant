@@ -17,6 +17,7 @@ import { FIRST_WORK } from "@shared/types";
 import { dayOf } from "@shared/days";
 import { estimateTokens, type HistoryMessage } from "./llm";
 import { splitIntoPassages } from "./passages";
+import type { Said } from "./quotes";
 
 /**
  * Each entry upgrades the database by one version. Never edit an entry that
@@ -512,6 +513,19 @@ export class ChatStore {
       .prepare("SELECT * FROM files WHERE message_id = ? ORDER BY rowid")
       .all(messageId);
     return toMessage(row as Row, (files as Row[]).map(toFile));
+  }
+
+  /** Everything the user wrote in a chat, without files. */
+  getSaid(chatId: string): Said[] {
+    const rows = this.db
+      .prepare(
+        "SELECT position, content FROM messages WHERE chat_id = ? AND role = 'user' ORDER BY position",
+      )
+      .all(chatId);
+    return (rows as Row[]).map((row) => ({
+      position: row.position as number,
+      content: row.content as string,
+    }));
   }
 
   getSummary(chatId: string): Summary | null {

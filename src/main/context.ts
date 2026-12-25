@@ -9,10 +9,11 @@ import {
   SYSTEM_PROMPT,
 } from "./config";
 import type { ChatStore, Passage } from "./db";
-import { buildPrompt, type Earlier, estimateTokens, promptTokens } from "./llm";
+import { buildPrompt, type Earlier, estimateTokens, promptTokens, recapOf } from "./llm";
 import { searchWords } from "./passages";
 import { PROJECT_PROMPT } from "./project/modes";
 import { PROJECT_TOOLS } from "./project/tools";
+import { quotesFrom, type Said } from "./quotes";
 import { TOOLS } from "./tools";
 
 const label = (name: string) => name.replace(/[<>"\s]+/g, " ").trim();
@@ -75,6 +76,8 @@ export interface Prompted {
   system: string;
   tools: object[];
   earlier: Earlier;
+  /** All that the user wrote, to quote from. */
+  said: Said[];
   /** Even the summary misses the oldest messages. */
   partial: boolean;
 }
@@ -83,6 +86,7 @@ export function promptedBy(store: ChatStore, chatId: string): Prompted {
   const { workspaceId } = store.getChat(chatId)!;
   const workspace = workspaceId === null ? null : store.getWorkspace(workspaceId);
   const summary = store.getSummary(chatId);
+  const said = store.getSaid(chatId);
   return {
     workspace,
     system: buildSystemPrompt(store, workspace),
@@ -90,7 +94,9 @@ export function promptedBy(store: ChatStore, chatId: string): Prompted {
     earlier: {
       fileNames: store.listArtifacts(chatId).map(({ name }) => name),
       summary: summary?.text,
+      quotes: summary ? quotesFrom(said, summary.through) : [],
     },
+    said,
     partial: summary?.partial ?? false,
   };
 }
@@ -110,6 +116,7 @@ export function contextUse(
         system: buildSystemPrompt(store, newIn),
         tools: toolsFor(newIn),
         earlier: {},
+        said: [],
         partial: false,
       };
   const history = chat ? store.getHistory(chat.id) : [];
@@ -120,7 +127,11 @@ export function contextUse(
   const used = promptTokens(messages) + tools;
   const instructions = base + tools;
   const workspace = estimateTokens(system) - base;
-  const summary = estimateTokens(messages[0]!.content) - estimateTokens(system);
+  const summarized = estimateTokens(messages[0]!.content) - estimateTokens(system);
+  const { quotes = [] } = earlier;
+  const quoted =
+    estimateTokens(recapOf(earlier)) - estimateTokens(recapOf({ ...earlier, quotes: [] }));
+  const summary = summarized - quoted;
   const keptIds = new Set(kept);
   const files = history
     .filter((message) => keptIds.has(message))
@@ -134,10 +145,12 @@ export function contextUse(
       { kind: "instructions", tokens: instructions },
       { kind: "workspace", tokens: workspace },
       { kind: "summary", tokens: summary },
+      { kind: "quotes", tokens: quoted },
       { kind: "files", tokens: files },
-      { kind: "messages", tokens: used - instructions - workspace - summary - files },
+      { kind: "messages", tokens: used - instructions - workspace - summarized - files },
     ],
     summary: saved ? saved.text : null,
+    quotes,
     summarizedBefore: saved ? (history[0]?.id ?? null) : null,
     canCompact: planCompacting(prompted, history) !== null,
   };
