@@ -54,6 +54,7 @@ The MLX libraries we use are Python, so the two models run as Python processes t
 | Saved chats | SQLite, built into Electron through `node:sqlite` | One local file, with full-text search and no native add-on to compile. Tested in Electron 45.8.2 on Linux. |
 | Chat model | `mlx-lm` | Its built-in server already handles streaming, prompt caching, and separating thinking from the answer. Its Qwen3.5 code skips the checkpoint's vision weights, which we do not need. |
 | Speech to text | `parakeet-mlx` | Runs the requested Parakeet model on the Mac's GPU without NVIDIA's NeMo toolkit. |
+| Avatar | `three` | The usual library for 3D in a web page. |
 | Packaging | `electron-builder`, `uv` | Builds the `.app`. A bundled copy of `uv` installs the locked Python environment on first launch. |
 
 Versions checked on 2026-12-24: Electron 45.8.2, electron-vite 6.0.0, electron-builder 26.18.0, streamdown 2.8.4, assistant-ui 0.16.0, mlx-lm 0.32.2, parakeet-mlx 0.8.2. Lock them with `package-lock.json` and `uv.lock`.
@@ -203,6 +204,15 @@ Settings cover the page that is open, and closing them brings it back.
 - **Light and dark** also apply to menus and artifacts, through Electron's `nativeTheme`. The artifact panel gets the palette in the part of its address after the `#`, which is never sent to a server and is not in copied links.
 - **Shortcuts are matched by the place of the key,** because Option changes the letters. Keys needed for typing, keys of macOS, and keys already in use are refused, with the reason.
 
+### Avatar
+
+A character drawn with three.js stands above the empty chat, or at the bottom of the sidebar during a conversation. `mood.ts` turns the state of the app into a mood, `pose.ts` turns the mood, the pointer, and clicks into a pose, and `characters.ts` builds the characters out of simple shapes, so there are no model files to load.
+
+- **To add a character,** build it in `characters.ts` from the same skeleton and face, and name it in `AVATARS` in `shared/settings.ts`. It then appears in the settings.
+- **It shares the graphics chip with the models,** so it draws 30 frames a second at most, and 15 while the model works. It draws none once nothing has happened for 45 seconds, or about 2 seconds after the window loses the focus.
+- **When hidden,** it gives back its graphics memory. If it is hidden at launch, its code is never loaded.
+- **With less motion** chosen in macOS, it changes its pose but does not move by itself.
+
 ### Privacy and safety
 
 - The model server listens only on `127.0.0.1`, on a port picked at launch. It answers only requests that carry a random token made for that launch, so a web page in your browser cannot use it.
@@ -256,6 +266,7 @@ src/
     settings.ts      the settings, as the window sees them
     theme.ts         put the mode and palette on the page
     colors.ts        colors of files and workspaces
+    avatar/          the 3D character
     components/      sidebar, chat, workspace, archive, settings, text box, mic button, Markdown
     beautiful-ui/    design tokens and one component, copied from Beautiful UI
 cloud/
@@ -324,7 +335,7 @@ Last, a check only Kevin can do: speak 10 sentences with technical words such as
 
 ## Licenses
 
-Qwen3.5-4B, `parakeet-mlx`, and `streamdown` are Apache 2.0. Electron, `mlx-lm`, `assistant-ui`, and Beautiful UI are MIT, and Beautiful UI's notice must stay with its copied files. Parakeet's weights are CC-BY-4.0, so credit NVIDIA if you share the app.
+Qwen3.5-4B, `parakeet-mlx`, and `streamdown` are Apache 2.0. Electron, `mlx-lm`, `assistant-ui`, `three`, and Beautiful UI are MIT, and Beautiful UI's notice must stay with its copied files. Parakeet's weights are CC-BY-4.0, so credit NVIDIA if you share the app.
 
 ## Sources
 

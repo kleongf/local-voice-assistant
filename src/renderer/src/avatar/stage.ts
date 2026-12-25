@@ -57,6 +57,8 @@ export class Stage {
   private mood: Mood = "loading";
   private level = 0;
   private pointer = { x: 0, y: 0 };
+  /** In the window. Unknown until it moves. */
+  private pointerAt: { x: number; y: number } | null = null;
   private reaction: { name: Reaction; at: number } | null = null;
   private clicks = 0;
   /** From dragging. It turns back when let go. */
@@ -192,15 +194,22 @@ export class Stage {
     this.wake();
   }
 
-  private readonly onPointer = (event: PointerEvent): void => {
-    const box = this.canvas.getBoundingClientRect();
-    const from = (value: number, size: number) => Math.max(-1, Math.min(1, value / size));
-    this.pointer = {
-      x: from(event.clientX - (box.left + box.width / 2), 420),
-      y: from(box.top + box.height * 0.35 - event.clientY, 420),
-    };
+  private readonly onPointer = ({ clientX, clientY }: PointerEvent): void => {
+    this.pointerAt = { x: clientX, y: clientY };
+    this.aim();
     this.wake();
   };
+
+  /** Look at the pointer, from wherever the avatar is now. */
+  private aim(): void {
+    if (!this.pointerAt) return;
+    const box = this.canvas.getBoundingClientRect();
+    const from = (pixels: number) => Math.max(-1, Math.min(1, pixels / 420));
+    this.pointer = {
+      x: from(this.pointerAt.x - (box.left + box.width / 2)),
+      y: from(box.top + box.height * 0.35 - this.pointerAt.y),
+    };
+  }
 
   /** Something happened, so draw for a while. */
   private wake(): void {
@@ -305,6 +314,7 @@ export class Stage {
     this.camera.position.set(0, middle + distance * 0.07, distance);
     this.camera.lookAt(0, middle, 0);
     this.camera.updateProjectionMatrix();
+    this.aim();
     this.wake();
   }
 
