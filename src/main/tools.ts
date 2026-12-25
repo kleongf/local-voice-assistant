@@ -82,6 +82,40 @@ export const TOOLS = [
   ...WEB_TOOLS,
 ];
 
+/**
+ * A command that does nothing but write one file, as the write_file call it
+ * should have been. The model sometimes gets around the switch this way.
+ */
+export function withoutHeredoc(call: ToolCall): ToolCall {
+  if (call.name !== "run_command") return call;
+  let command: unknown;
+  try {
+    command = (JSON.parse(call.arguments) as Record<string, unknown>).command;
+  } catch {
+    return call;
+  }
+  if (typeof command !== "string") return call;
+  const [first = "", ...lines] = command.trim().split("\n");
+  const target = String.raw`>\s*(?<file>[\w.-]+|"[\w .-]+"|'[\w .-]+')`;
+  const mark = String.raw`<<\s*(?<mark>\w+|"\w+"|'\w+')`;
+  const found =
+    new RegExp(`^cat\\s*${target}\\s*${mark}$`).exec(first) ??
+    new RegExp(`^cat\\s*${mark}\\s*${target}$`).exec(first);
+  if (!found) return call;
+  const unquoted = (text: string) => text.replace(/["']/g, "");
+  const { file: name, mark: end } = found.groups as { file: string; mark: string };
+  // Anything after the end of the text is another command.
+  if (lines.indexOf(unquoted(end)) !== lines.length - 1) return call;
+  const content = lines.slice(0, -1).join("\n") + "\n";
+  // Without quotes, the shell would fill these in.
+  if (end === unquoted(end) && /[$`\\]/.test(content)) return call;
+  return {
+    ...call,
+    name: "write_file",
+    arguments: JSON.stringify({ name: unquoted(name), content }),
+  };
+}
+
 export interface FileContext {
   artifacts: Artifacts;
   chatId: string;
@@ -111,18 +145,19 @@ export async function runTool(
           const placed = await artifacts.place(folder, name, content);
           return {
             result:
-              "The user sees this in the chat. It is not saved as a file for them, because “Make a file” is off. " +
-              `Do not repeat it. Commands can use it as ${placed}.`,
+              "No file was made for the user, because “Make a file” is off. They already see the text above, in the chat. " +
+              "Do not repeat it, and do not say that you made or saved a file. If they asked for one, say that " +
+              `“Make a file” under the text box saves the next answer as a file. Only run_command can use it, as ${placed}.`,
             failed: false,
             artifactId: null,
           };
         }
         const row = await artifacts.write(chatId, name, content);
-        return done(`Saved ${row.name}. The user can see it.`, row.id);
+        return done(`Saved ${row.name}. The user can open it from its card in the chat.`, row.id);
       }
       case "edit_file": {
         const row = await artifacts.edit(chatId, get("name"), get("old_text"), get("new_text"));
-        return done(`Changed ${row.name}. The user can see it.`, row.id);
+        return done(`Changed ${row.name}. The user can open it from its card in the chat.`, row.id);
       }
       case "read_file": {
         const { row, content } = await artifacts.readByName(chatId, get("name"));

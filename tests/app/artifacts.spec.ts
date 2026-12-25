@@ -82,8 +82,10 @@ test("stopping while a file is being written makes no file", async ({ app }) => 
 test("without the switch, what the model writes stays in the chat", async ({ app }, info) => {
   await app.open();
   await app.send("make a page");
+  // Says so, because the model might claim that it made a file.
   const code = app.page.getByText(/<!doctype html><button/);
   await expect(code).toBeVisible();
+  await expect(app.page.getByText(/^Not saved as a file/)).toBeVisible();
   await expect(app.page.getByRole("button", { name: /counter\.html/ })).toHaveCount(0);
   await expect(app.page.locator("iframe")).toHaveCount(0);
   await app.send("make notes");

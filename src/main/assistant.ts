@@ -43,7 +43,7 @@ import { ProjectAnswer } from "./project/answer";
 import { MAX_PROJECT_ROUNDS, MODE_PROMPTS, NEW_PROJECT, NO_HOME, UNDONE } from "./project/modes";
 import type { Projects } from "./project/projects";
 import { wantedHome } from "./project/run";
-import { MAKE_FILE, runTool, TOOLS } from "./tools";
+import { MAKE_FILE, runTool, TOOLS, withoutHeredoc } from "./tools";
 import { hasReadWeb, isWebTool, WEB_OFF, type WebAccess, WebAnswer } from "./web/tools";
 
 interface Job {
@@ -512,7 +512,8 @@ export class Assistant {
         message.content = message.content.trimEnd();
         const at = message.content.length;
         const steps: ToolStep[] = [];
-        for (const call of calls) {
+        for (const asked of calls) {
+          const call = project ? asked : withoutHeredoc(asked);
           abort.signal.throwIfAborted();
           if (isWebTool(call.name)) {
             steps.push(await web.run(call, at, round));
