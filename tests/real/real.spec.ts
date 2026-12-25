@@ -85,6 +85,30 @@ test("a long chat is only read once", async () => {
   await ask("And item 9? Answer in one line.");
 });
 
+test("a chat that fills up is summarized, and what matters is remembered", async () => {
+  await newChat();
+  await ask("My name is Ada, and my boat is called Kestrel. Reply with one short sentence.");
+  const log = (day: number) =>
+    Array.from(
+      { length: 95 },
+      (_, i) => `Day ${day}, entry ${i}: wind ${(i * 7 + day) % 30} knots, all well on board.`,
+    ).join("\n");
+  await ask(`${log(1)}\n\nHow strong was the wind in entry 3? One line.`);
+  await ask(`${log(2)}\n\nHow strong was the wind in entry 4? One line.`);
+  const started = Date.now();
+  const mark = app.page.getByRole("button", { name: "The model reads a summary" });
+  await expect(mark).toBeVisible({ timeout: 180_000 });
+  console.log(`\nSummarized after ${seconds(started)}`);
+  await mark.click();
+  console.log(await mark.locator("xpath=../following-sibling::div").innerText());
+  await app.page.screenshot({ path: "test-results/real-summary.png" });
+  // The model then reads the shorter chat, unless a question comes first.
+  await app.page.waitForTimeout(20_000);
+  expect(await ask("What are my name and the name of my boat? One line.")).toMatch(
+    /Ada.*Kestrel|Kestrel.*Ada/s,
+  );
+});
+
 test("thinking works, and an answer can be stopped", async () => {
   await newChat();
   await app.page.getByRole("button", { name: "Think first" }).click();

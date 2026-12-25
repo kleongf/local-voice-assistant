@@ -127,7 +127,38 @@ describe("ChatStore", () => {
       { content: "old answer", files: [], sources: [] },
     ]);
     expect(store.search("question")).toHaveLength(1);
+    expect(store.getSummary(chat!.id)).toBeNull();
+    // What was sent before the app counted it.
+    expect(store.listUsage()).toMatchObject([{ messages: 1, read: 0, written: 0 }]);
     expect(existsSync(`${path}.v1.backup`)).toBe(true);
+  });
+
+  test("a summary stands for the messages before it", () => {
+    const chat = store.createChat("Title");
+    for (const text of ["one", "two", "three"]) store.addMessage(chat.id, "user", text, "done");
+    const [first, second] = store.getHistory(chat.id);
+    const summary = { text: "- one", through: second!.position, partial: true };
+    store.saveSummary(chat.id, summary);
+    reopen();
+    expect(first!.position).toBeLessThan(second!.position);
+    expect(store.getSummary(chat.id)).toEqual(summary);
+    expect(store.getHistory(chat.id).map(({ content }) => content)).toEqual(["three"]);
+    expect(store.getMessages(chat.id)).toHaveLength(3);
+  });
+
+  test("use is added up by local day, and outlives its chat", () => {
+    vi.setSystemTime(new Date(2026, 11, 24, 23, 59));
+    const chat = store.createChat("Title");
+    store.addUsage({ messages: 1 });
+    store.addUsage({ read: 100, written: 20 });
+    vi.setSystemTime(new Date(2026, 11, 25, 0, 1));
+    store.addUsage({ messages: 1, speechSeconds: 2.5 });
+    store.deleteChat(chat.id);
+    reopen();
+    expect(store.listUsage()).toEqual([
+      { day: "2026-12-24", messages: 1, read: 100, written: 20, speechSeconds: 0 },
+      { day: "2026-12-25", messages: 1, read: 0, written: 0, speechSeconds: 2.5 },
+    ]);
   });
 
   test("an archived chat stays searchable, and a new message brings it back", () => {

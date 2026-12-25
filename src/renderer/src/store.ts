@@ -4,6 +4,7 @@ import type {
   AppStatus,
   AssistantApi,
   Chat,
+  ContextUse,
   FileInfo,
   Message,
   Workspace,
@@ -52,6 +53,8 @@ interface State {
   /** Settings cover the page that is open, which comes back afterwards. */
   settingsOpen: boolean;
   thinking: boolean;
+  /** What fills the model's context in the open chat. */
+  context: ContextUse | null;
   /** The files made in the open chat. */
   artifacts: Artifact[];
   openArtifactId: string | null;
@@ -74,6 +77,7 @@ export const useStore = create<State>(() => ({
   sidebarOpen: window.innerWidth >= 720,
   settingsOpen: false,
   thinking: localStorage.getItem(THINKING) === "true",
+  context: null,
   artifacts: [],
   openArtifactId: null,
 }));
@@ -99,6 +103,9 @@ export async function connect(): Promise<void> {
       messages: messages.map((old) => (old.id === message.id ? message : old)),
     }));
   });
+  api.onContextChanged((chatId) => {
+    if (chatId === get().chatId) void loadContext();
+  });
   api.onArtifactsChanged(() => void loadArtifacts(true));
   api.onOpenSettings(() => setSettingsOpen(true));
   const [status, chats, workspaces] = await Promise.all([
@@ -107,6 +114,22 @@ export async function connect(): Promise<void> {
     api.listWorkspaces(),
   ]);
   set({ status, chats, workspaces });
+}
+
+export async function loadContext(): Promise<void> {
+  const { chatId, workspaceId } = get();
+  const context = await api.getContext(chatId, workspaceId);
+  if (get().chatId === chatId && get().workspaceId === workspaceId) set({ context });
+}
+
+export async function compactChat(): Promise<void> {
+  const { chatId } = get();
+  if (!chatId) return;
+  try {
+    await api.compactChat(chatId);
+  } catch (error) {
+    showError(error);
+  }
 }
 
 /** With `openNew`, shows a file that was just made, if there is room beside the chat. */

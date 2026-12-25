@@ -29,6 +29,7 @@ import ArtifactCard from "./ArtifactCard";
 import Composer from "./Composer";
 import FileChip from "./FileChip";
 import Markdown from "./Markdown";
+import SummaryMark from "./SummaryMark";
 import Thinking from "./Thinking";
 
 const SUGGESTIONS = [
@@ -220,18 +221,24 @@ function UserMessage() {
   const id = useAuiState((state) => state.message.id);
   const files = useStore((state) => state.messages.find((message) => message.id === id)?.files);
   return (
-    <MessagePrimitive.Root className="flex flex-col items-end gap-1.5">
-      {files && files.length > 0 && (
-        <ul aria-label="Attached files" className="flex max-w-[85%] flex-wrap justify-end gap-1.5">
-          {files.map((file) => (
-            <FileChip key={file.id} name={file.name} />
-          ))}
-        </ul>
-      )}
-      <div className="max-w-[85%] rounded-xl bg-accent-tint px-3.5 py-2 text-(length:--text) leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
-        <MessagePrimitive.Parts />
-      </div>
-    </MessagePrimitive.Root>
+    <>
+      <SummaryMark messageId={id} />
+      <MessagePrimitive.Root className="flex flex-col items-end gap-1.5">
+        {files && files.length > 0 && (
+          <ul
+            aria-label="Attached files"
+            className="flex max-w-[85%] flex-wrap justify-end gap-1.5"
+          >
+            {files.map((file) => (
+              <FileChip key={file.id} name={file.name} />
+            ))}
+          </ul>
+        )}
+        <div className="max-w-[85%] rounded-xl bg-accent-tint px-3.5 py-2 text-(length:--text) leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <MessagePrimitive.Parts />
+        </div>
+      </MessagePrimitive.Root>
+    </>
   );
 }
 
@@ -313,7 +320,9 @@ function Progress({ message }: { message: Message }) {
   const alone = useStore((state) => state.chats.filter((chat) => chat.busy).length < 2);
   if (!isAnswering(message)) return null;
   let text = "Thinking of an answer";
-  if (message.writing !== undefined) {
+  if (message.compacting) {
+    text = "Summarizing earlier messages to make room";
+  } else if (message.writing !== undefined) {
     // A token is about three quarters of a word.
     text = `Writing a file: about ${Math.round(message.writing * 0.75)} words so far`;
   } else if (message.reading !== undefined) {

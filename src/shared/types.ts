@@ -90,6 +90,8 @@ export interface Message {
   reading?: number;
   /** How many tokens of a tool call the model has written so far. */
   writing?: number;
+  /** The model is summarizing earlier messages, to make room for this answer. */
+  compacting?: boolean;
   createdAt: number;
 }
 
@@ -110,6 +112,38 @@ export interface NewMessage {
   fileIds: string[];
   /** Where a new chat goes. An existing chat stays where it is. */
   workspaceId: string | null;
+}
+
+export type ContextKind = "instructions" | "workspace" | "summary" | "files" | "messages";
+
+/** What the model would read if the chat went on now. All sizes are estimates. */
+export interface ContextUse {
+  used: number;
+  /** The most the app gives the model. */
+  limit: number;
+  /** From here on, older messages are summarized after an answer. */
+  compactFrom: number;
+  parts: { kind: ContextKind; tokens: number }[];
+  /** What the model gets in place of the messages before `summarizedBefore`. */
+  summary: string | null;
+  /** The first message that is still read word for word. */
+  summarizedBefore: string | null;
+  /** There is enough to summarize right now. */
+  canCompact: boolean;
+  compacting: boolean;
+}
+
+/** What was done on one day. Deleting a chat does not change it. */
+export interface DayUsage {
+  /** In local time, such as "2026-12-24". */
+  day: string;
+  /** Sent by the user. */
+  messages: number;
+  /** Tokens the model read, without those it still remembered. */
+  read: number;
+  /** Tokens the model wrote. */
+  written: number;
+  speechSeconds: number;
 }
 
 export interface AnswerOptions {
@@ -175,6 +209,15 @@ export interface AssistantApi {
   answerAgain(chatId: string, options: AnswerOptions): Promise<ChatWithMessages>;
   stopAnswer(chatId: string): Promise<void>;
   onMessage(listener: (message: Message) => void): () => void;
+
+  /** With no chat, for a new one in this workspace. */
+  getContext(chatId: string | null, workspaceId: string | null): Promise<ContextUse>;
+  /** Summarize the older messages now, without waiting for the chat to fill up. */
+  compactChat(chatId: string): Promise<void>;
+  /** Summarizing has started or ended in this chat. */
+  onContextChanged(listener: (chatId: string) => void): () => void;
+  /** Only days with any use, oldest first. */
+  getUsage(): Promise<DayUsage[]>;
 
   listArtifacts(chatId: string): Promise<Artifact[]>;
   /** An artifact was made, changed, or uploaded. */

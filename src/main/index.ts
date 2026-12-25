@@ -32,6 +32,7 @@ import { ArtifactServer } from "./artifact-server";
 import { Artifacts } from "./artifacts";
 import { Assistant } from "./assistant";
 import { readCloud } from "./cloud";
+import { contextUse } from "./context";
 import { ChatStore } from "./db";
 import { ChatModel, SpeechModel } from "./models";
 import { readFileInBackground } from "./read-file";
@@ -248,6 +249,7 @@ function main(): void {
     onMessage: (message) => send(EVENTS.message, message),
     onChats: (chats) => send(EVENTS.chats, chats),
     onWorkspaces: (workspaces) => send(EVENTS.workspaces, workspaces),
+    onContext: (chatId) => send(EVENTS.context, chatId),
     log,
   });
 
@@ -372,6 +374,16 @@ function main(): void {
     },
     answerAgain: (id, chosen) => assistant.answerAgain(text(id), options(chosen)),
     stopAnswer: (id) => assistant.stop(text(id)),
+    getContext: (id, workspaceId) => ({
+      ...contextUse(
+        store,
+        id === null ? null : text(id),
+        workspaceId === null ? null : text(workspaceId),
+      ),
+      compacting: id !== null && assistant.compacting === id,
+    }),
+    compactChat: (id) => assistant.compact(text(id)),
+    getUsage: () => store.listUsage(),
     listArtifacts: (id) => artifacts.list(text(id), (artifact) => artifactServer.link(artifact)),
     showArtifactInFolder: (id) => {
       const found = store.getArtifact(text(id));
@@ -388,6 +400,7 @@ function main(): void {
       if (!(samples instanceof Float32Array) || samples.length > limit) {
         throw new Error("Invalid recording.");
       }
+      store.addUsage({ speechSeconds: samples.length / SAMPLE_RATE });
       return speech.transcribe(samples);
     },
   };
