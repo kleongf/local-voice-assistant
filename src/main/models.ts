@@ -134,6 +134,10 @@ export class SpeechModel extends ModelProcess {
     super("speech", "transcriber.py", onState, log);
   }
 
+  get busy(): boolean {
+    return this.pending.length > 0;
+  }
+
   protected environment(): Record<string, string> {
     return {};
   }

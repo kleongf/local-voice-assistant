@@ -35,6 +35,7 @@ import {
   useStore,
 } from "../store";
 import { AvatarSwitch, SidebarAvatar } from "./Avatar";
+import { UpdateCard } from "./Updates";
 import DeleteDialog, { type Question } from "./DeleteDialog";
 
 /*
@@ -180,6 +181,7 @@ export default function Sidebar() {
         )}
       </div>
       <SidebarAvatar className="mx-auto h-40 w-full" />
+      <UpdateCard />
       <div className="shrink-0 border-t border-line py-1.5">
         <GlideGroup>
           {current.length < chats.length && (

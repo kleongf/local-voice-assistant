@@ -44,6 +44,14 @@ Open settings from the bottom of the sidebar, the menu bar, or with Command+Comm
 
 They are saved in `settings.json`, in the same folder as your chats.
 
+## Updates
+
+When there is a new version, a card at the bottom of the sidebar offers it. Click **Update**: the app downloads it, waits until the current answer, command, or recording is finished, and restarts. Chats, settings, and models stay as they are. If the new version does not start, the old one is put back by itself.
+
+The app asks GitHub for the newest version when it opens and every four hours, which the settings can turn off. It sends nothing about you or your chats.
+
+macOS may ask for the microphone again after an update, because the app has no Apple developer ID.
+
 ## Avatar
 
 A small 3D robot or cat shows what the assistant is doing: listening, thinking, answering, or sorry when something fails. It looks at your pointer. Click it to play, or drag it to turn it around. It takes its colors from the palette.
@@ -78,7 +86,7 @@ npm run package
 open dist/mac-arm64
 ```
 
-Drag **Local Voice Assistant** to Applications. The first launch installs its Python packages and downloads the models, about 5.6 GB. After that it needs no internet connection.
+Drag **Local Voice Assistant** to Applications. The first launch installs its Python packages and downloads the models, about 5.6 GB. After that it only needs the internet for [updates](#updates), and answers work without it. To avoid building the app yourself, download the newest version from the [releases](https://github.com/kleongf/local-voice-assistant/releases/latest). macOS then asks you to allow it once under System Settings > Privacy & Security, because the app has no Apple developer ID.
 
 The app is signed for the Mac that built it. To give it to someone else, it would need an Apple developer ID.
 
@@ -100,6 +108,9 @@ To stop uploading, delete `cloud.json` from the app's data folder. To take every
 
 ## Develop
 
+Every merge into `main` that changes more than a text runs the tests and publishes a new version, in `.github/workflows/release.yml`. If GitHub Actions is not available, `npm run release` does the same from a Mac with the newest `main`, without the tests.
+
+
 ```sh
 uv sync --project python   # once
 npm run dev
@@ -111,6 +122,7 @@ npm run dev
 | `npm test` | Saving, searching, prompts, and the click-or-hold timing |
 | `npm run test:trial` | Whether the real model can do 20 small project jobs, and whether the sandbox holds, on a Mac |
 | `npm run test:app` | The real window with pretend models, using Playwright and axe. It stays hidden, so you can keep working. To watch it, set `ASSISTANT_HIDDEN=0`. |
+| `npm run test:packaged` | Two real updates of the app in `dist`, on a Mac: one that works, and one that is put back |
 | `npm run test:python` | The Python processes with tiny random models |
 | `npm run test:real` | The app with the real models, on a Mac. Set `ASSISTANT_APP` to test a packaged copy. |
 | `uv run --project python python python/check_models.py` | Whether both models fit and run fast enough on this Mac |

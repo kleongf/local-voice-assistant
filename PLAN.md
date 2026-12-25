@@ -15,7 +15,7 @@ A Mac desktop app built with Electron: a sidebar of saved chats, the open conver
 - You can keep many chats, switch between them, and search, rename, and delete them. They are still there after a restart.
 - It opens like any other Mac app, and quitting leaves nothing running.
 
-**Not in version 1:** spoken replies, wake words, image input, running code, facts remembered from one chat to another, automatic updates, and distribution to other people.
+**Not in version 1:** spoken replies, wake words, image input, running code, facts remembered from one chat to another, and distribution to other people.
 
 ## Target Mac
 
@@ -267,6 +267,18 @@ Settings cover the page that is open, and closing them brings it back.
 - **Light and dark** also apply to menus and artifacts, through Electron's `nativeTheme`. The artifact panel gets the palette in the part of its address after the `#`, which is never sent to a server and is not in copied links.
 - **Shortcuts are matched by the place of the key,** because Option changes the letters. Keys needed for typing, keys of macOS, and keys already in use are refused, with the reason.
 
+### Updates
+
+After each merge, GitHub Actions runs the tests, builds the app on a Mac, and publishes it as release `0.1.<one more than the last>`. `npm run release` does that from a Mac too. `updates.ts` finds the newest release, and one click installs it.
+
+- **No sign-in is needed,** because the repository is public. The app holds no token.
+- **Electron's updater is not used,** because it only accepts apps signed with an Apple developer ID. Instead the app checks the download itself: the checksum that GitHub gives, the seal of the app, its name, and its version.
+- **A small script swaps the two versions** (`swap.ts`) once the app has closed, by renaming folders. It keeps the old version and a copy of the chat database until the new version shows its window. If that never happens, it puts both back and the app says so.
+- **It never interrupts.** The restart waits for answers, commands, questions to the user, transcription, setup, recordings, unsent files, and typing. "Cancel" works until the restart.
+- **It needs about five times the download** in free space for a moment, and checks that first.
+- **It costs nothing,** because GitHub's standard runners are free for public repositories.
+- **Permissions:** without a developer ID, macOS sees each version as another app, and may ask for the microphone again.
+
 ### Avatar
 
 A character drawn with three.js stands above the empty chat, or at the bottom of the sidebar during a conversation. `mood.ts` turns the state of the app into a mood, `pose.ts` turns the mood, the pointer, and clicks into a pose, and `characters.ts` builds the characters out of simple shapes, so there are no model files to load.
@@ -339,6 +351,8 @@ src/
     read-file.ts     run extract.ts in its own thread
     db.ts            save, load, and search chats, workspaces, and files
     settings.ts      save and load the settings
+    updates.ts       find, download, and check a new version
+    swap.ts          put it in the place of the old one
     config.ts        system prompt, limits, sampling
   preload/index.ts   the API the window may use
   renderer/src/
@@ -367,6 +381,7 @@ tests/
   unit/              Vitest
   app/, fakes/       Playwright, with pretend models
   real/              Playwright, with the real models, on a Mac
+  packaged/          Playwright, updating the packaged app, on a Mac
   trial/             20 small project jobs for the real model, on a Mac
 ```
 
@@ -402,6 +417,7 @@ The whole app peaked at 5.7 GB of memory.
 | pytest | The Python processes, run with tiny random models: access token, streaming, stopping, and exiting with the app. |
 | TypeScript and ESLint | Type errors and common mistakes. |
 | `python/check_models.py`, on the Mac | Memory, speed, and transcription with the real models. |
+| `npm run test:packaged`, on a Mac | Two updates of the packaged app: one that works, and one that does not start and is put back. GitHub runs it before it publishes a version. |
 | `npm run test:real`, on the Mac | Code, math, long chats, thinking, stopping, and a spoken sentence, with the real models. It can drive the packaged app too. |
 
 Last, a check only Kevin can do: speak 10 sentences with technical words such as "NumPy", "async", and "eigenvalue". Parakeet may mishear jargon. If so, `parakeet-mlx` supports boosting chosen words.

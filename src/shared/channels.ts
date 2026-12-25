@@ -36,6 +36,11 @@ export const REQUESTS = [
   "askForMicrophone",
   "openMicrophoneSettings",
   "transcribe",
+  "getUpdate",
+  "checkForUpdate",
+  "installUpdate",
+  "cancelUpdate",
+  "holdUpdate",
 ] as const;
 
 export type Request = (typeof REQUESTS)[number];
@@ -48,4 +53,5 @@ export const EVENTS = {
   context: "event:context",
   artifacts: "event:artifacts",
   openSettings: "event:open-settings",
+  update: "event:update",
 } as const;

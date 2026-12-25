@@ -41,19 +41,35 @@ async function ask(text: string, { newChat = true } = {}): Promise<string> {
   return answer;
 }
 
-/** The right answers change. These hold from late 2026 to August 2027. */
-for (const [question, right] of [
-  ["What is the newest stable version of Electron?", /\b(4[5-9]|5\d)\.\d/],
-  ["Look up when the next total solar eclipse is that can be seen from Spain.", /2027/],
-  ["What's in the news today about space?", /./],
-] as const) {
-  test(`looks it up: ${question}`, async () => {
-    const answer = await ask(question);
-    expect(await searches().count()).toBeGreaterThan(0);
-    expect(answer).toMatch(right);
-    await expect(app.page.getByRole("alert")).toHaveCount(0);
-  });
+async function lookUp(question: string): Promise<string> {
+  const answer = await ask(question);
+  expect(await searches().count()).toBeGreaterThan(0);
+  await expect(app.page.getByRole("alert")).toHaveCount(0);
+  return answer;
 }
+
+test("looks up the newest version of Electron", async () => {
+  const response = await fetch("https://registry.npmjs.org/electron/latest");
+  const { version } = (await response.json()) as { version: string };
+  const answer = await lookUp("What is the newest stable version of Electron?");
+  expect(answer).toContain(version);
+  // The next one, which only has test versions such as 46.0.0-beta.7, is not the newest.
+  const next = `${Number(version.split(".")[0]) + 1}.0.0`;
+  expect(answer.replaceAll(`${next}-`, "")).not.toContain(next);
+});
+
+/** Right until August 2, 2027. */
+test("looks up the next total solar eclipse in Spain", async () => {
+  const answer = await lookUp(
+    "Look up when the next total solar eclipse is that can be seen from Spain.",
+  );
+  // The answer itself must name it, not a list further down.
+  expect(answer).toMatch(/next total solar eclipse[^.\n]*\b(is|be)\b[^.\n]*2027/i);
+});
+
+test("looks up the news", async () => {
+  await lookUp("What's in the news today about space?");
+});
 
 test("reads a page that the user names", async () => {
   const answer = await ask(

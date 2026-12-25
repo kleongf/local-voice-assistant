@@ -64,6 +64,8 @@ export interface Settings {
   keyHints: boolean;
   avatarVisible: boolean;
   avatarCharacter: AvatarId;
+  /** Looks for a new version when the app opens, and now and then after that. */
+  checkUpdates: boolean;
   /** Only the shortcuts that were changed. */
   keys: Partial<Record<Action, string>>;
 }
@@ -77,6 +79,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keyHints: true,
   avatarVisible: true,
   avatarCharacter: "robot",
+  checkUpdates: true,
   keys: {},
 };
 
@@ -102,6 +105,7 @@ const CHECKS: { [Name in keyof Settings]: (value: unknown) => boolean } = {
   keyHints: isBoolean,
   avatarVisible: isBoolean,
   avatarCharacter: oneOf(Object.keys(AVATARS)),
+  checkUpdates: isBoolean,
   keys: isKeys,
 };
 

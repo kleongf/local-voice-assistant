@@ -20,6 +20,7 @@ import { changeSettings, useSettings } from "../settings";
 import { setSettingsOpen } from "../store";
 import PageFrame from "./PageFrame";
 import Part from "./Part";
+import Updates from "./Updates";
 import Usage from "./Usage";
 import { Choices, Row, Rows, Toggle } from "./SettingControls";
 
@@ -36,6 +37,7 @@ export default function SettingsPage() {
           Done
         </button>
       </div>
+      <Updates />
       <Appearance />
       <AvatarPart />
       <Writing />

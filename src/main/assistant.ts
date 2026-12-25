@@ -76,6 +76,7 @@ export class Assistant {
   private readonly jobs: Job[] = [];
   private working = false;
   private closed = false;
+  private undoing = 0;
   private background: AbortController | null = null;
   /** The user asked for this chat to be compacted. */
   private toCompact: string | null = null;
@@ -92,6 +93,11 @@ export class Assistant {
     private readonly getServer: (signal: AbortSignal) => Promise<ChatServer>,
     private readonly events: Events,
   ) {}
+
+  /** Closing the app now would cut something short, or lose a question to the user. */
+  get busy(): boolean {
+    return this.working || this.jobs.length > 0 || this.undoing > 0;
+  }
 
   send(chatId: string | null, message: NewMessage, options: AnswerOptions): ChatWithMessages {
     const content = message.text.trim();
@@ -187,7 +193,12 @@ export class Assistant {
     const message = this.store.getMessage(messageId);
     if (!message?.changes || message.changes.undone) return;
     this.requireIdle(message.chatId);
-    await this.projects.restorePoints.undo(messageId);
+    this.undoing++;
+    try {
+      await this.projects.restorePoints.undo(messageId);
+    } finally {
+      this.undoing--;
+    }
     message.changes = { ...message.changes, undone: true };
     this.save(message);
   }
