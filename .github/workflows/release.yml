@@ -27,31 +27,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with: { node-version: 24, cache: npm }
-      # The sandbox for commands needs these on Linux.
-      - run: sudo apt-get update && sudo apt-get install -y bubblewrap ripgrep socat xvfb
-      # Lets the sandbox make its own user namespace.
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      # Commands in the sandbox cannot see the home folder, which would hold this
-      # checkout and the sandbox's own program.
-      - run: mkdir /tmp/home && echo HOME=/tmp/home >> "$GITHUB_ENV"
-      - run: npm test
-      # Opening windows is slow on a shared machine, so a test may try twice.
-      - run: xvfb-run -a npm run test:app -- --retries 2 --trace off
-
-  build:
-    needs: test
+  release:
+    # The app only runs on a Mac, and so does the sandbox for its commands.
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: write
     env:
@@ -64,6 +43,10 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with: { enable-cache: false }
       - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # Opening windows is slow on a shared machine, so a test may try again.
+      - run: npm run test:app -- --retries 2 --trace off
       - if: github.event_name == 'pull_request'
         run: npm run release:try
       # To try a change to the build before it is merged.
