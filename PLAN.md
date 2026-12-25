@@ -173,6 +173,7 @@ A chat that fills up is compacted: the model summarizes it, and from then on rea
 
 - **When.** After an answer, once the chat takes 80% of the 8,000 tokens. The model still remembers the chat then, so it only has to write the summary, and nobody is waiting. A new message interrupts it. If a chat is too long before an answer, it is compacted first, and the chat says so.
 - **What stays.** The newest messages, word for word, up to a quarter of the room, and the last exchange even if it is longer. The summary has at most 700 tokens and goes at the end of the system prompt. The next summary replaces it, and is told to carry over what still matters.
+- **Your own words.** Beside the summary, the model keeps your earlier messages word for word, up to 200 tokens each and about 900 together. If they do not all fit, a third of the room goes to the oldest and the rest to the newest, and it is told where some are missing. They are taken from the saved chat each time, so they never go through a summary and cannot be distorted by one. The line in the chat and the context view show them.
 - **Afterwards** the model reads the shorter chat once in the background, so that the next answer starts quickly. A question in the same chat waits for that to finish, because the model server only keeps what it has read to the end.
 - **If it fails,** the oldest messages are left out, and a notice says so. The same notice appears in chats that were already longer than the limit before they were first summarized.
 - **The context view,** beside the microphone, shows how full the context is and what fills it, and can compact a chat right away. Its numbers are the app's own estimates, which run high for plain text.
@@ -327,6 +328,7 @@ src/
     artifact-server.ts  their pages on this computer
     cloud.ts         uploads to the Worker
     context.ts       which files, and which parts of them, the model gets
+    quotes.ts        which of your older messages stay word for word
     compact.ts       when and how a long chat is summarized
     project/         work in a project folder
       projects.ts    which folders are open, and where programs are

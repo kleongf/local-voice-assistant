@@ -120,7 +120,7 @@ npm run dev
 |---|---|
 | `npm run typecheck`, `npm run lint` | Types, common mistakes, and formatting |
 | `npm test` | Saving, searching, prompts, and the click-or-hold timing |
-| `npm run test:trial` | Whether the real model can do 20 small project jobs, and whether the sandbox holds, on a Mac |
+| `npm run test:trial` | Whether the real model can do 20 small project jobs, whether the sandbox holds, and how well it remembers two long chats after summarizing them, on a Mac |
 | `npm run test:app` | The real window with pretend models, using Playwright and axe. It stays hidden, so you can keep working. To watch it, set `ASSISTANT_HIDDEN=0`. |
 | `npm run test:packaged` | Two real updates of the app in `dist`, on a Mac: one that works, and one that is put back |
 | `npm run test:python` | The Python processes with tiny random models |
