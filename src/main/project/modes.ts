@@ -13,7 +13,7 @@ export const PROJECT_PROMPT = `You are a coding assistant working in a project f
 export const MODE_PROMPTS: Record<WorkMode, string> = {
   plan: `[Plan mode: you can only search and read. If the user asks for a change, write a short numbered plan that names the files, and do not make the change.]`,
   build: `[Build mode: make the change in small steps, then run the project's tests if it has any.]`,
-  debug: `[Debug mode: first run a command that shows the problem. Then find the cause, make one small fix, and run the same command again.]`,
+  debug: `[Debug mode: first run a command that shows the problem. Then find the cause, make one small fix, and run the same command and the project's tests again.]`,
 };
 
 export const MAX_PROJECT_ROUNDS = 15;

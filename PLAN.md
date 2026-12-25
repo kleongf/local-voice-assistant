@@ -222,7 +222,7 @@ A workspace can have a project folder. Its chats then get five other tools, `sea
 - **While a step waits for the user, other chats go on.** If the app closes, the step is not done.
 - **An answer stops** after 15 rounds, or when the model asks for the same thing three times in a row.
 
-Tried with the real model on the M2 Air, once, with thinking off: it did 20 of 20 small jobs in 8.5 minutes, from 3 to 68 seconds each. These were tiny projects, so large ones may go worse.
+Tried with the real model on the M2 Air, once, with thinking off: it did 20 of 20 small jobs in 8.5 minutes, from 3 to 68 seconds each. With thinking on, also once, it did 18 of 20 and took half again as long, so thinking stays off unless it is turned on. In both failures it said that broken code worked. These were tiny projects, so large ones may go worse.
 
 Not built yet: shortening old results within a long answer, commands that are always allowed, internet access for commands, and web browsing.
 
