@@ -40,7 +40,7 @@ They are saved in `settings.json`, in the same folder as your chats.
 
 When there is a new version, a card at the bottom of the sidebar offers it. Click **Update**: the app downloads it, waits until the current answer, command, or recording is finished, and restarts. Chats, settings, and models stay as they are. If the new version does not start, the old one is put back by itself.
 
-Updates come from this private repository through [GitHub's command line tool](https://cli.github.com), with the account that is signed in there (`gh auth login`). The app does not see or store the sign-in. It asks GitHub for the newest version when it opens and every four hours, which the settings can turn off.
+The app asks GitHub for the newest version when it opens and every four hours, which the settings can turn off. It sends nothing about you or your chats.
 
 macOS may ask for the microphone again after an update, because the app has no Apple developer ID.
 
@@ -77,7 +77,7 @@ npm run package
 open dist/mac-arm64
 ```
 
-Drag **Local Voice Assistant** to Applications. The first launch installs its Python packages and downloads the models, about 5.6 GB. After that it only needs the internet for [updates](#updates), and answers work without it. To avoid building the app yourself, download the newest version from the releases instead: `gh release download --repo kleongf/local-voice-assistant --pattern "*.zip"`.
+Drag **Local Voice Assistant** to Applications. The first launch installs its Python packages and downloads the models, about 5.6 GB. After that it only needs the internet for [updates](#updates), and answers work without it. To avoid building the app yourself, download the newest version from the [releases](https://github.com/kleongf/local-voice-assistant/releases/latest). macOS then asks you to allow it once under System Settings > Privacy & Security, because the app has no Apple developer ID.
 
 The app is signed for the Mac that built it. To give it to someone else, it would need an Apple developer ID.
 

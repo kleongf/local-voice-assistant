@@ -15,11 +15,10 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  # Only the newest version matters, and minutes on a Mac are limited.
+  # Only the newest version matters.
   cancel-in-progress: true
 
 jobs:
-  # On Linux, which costs a tenth of a Mac.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20

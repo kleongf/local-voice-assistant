@@ -282,8 +282,9 @@ function main(): void {
     program: app.getPath("exe"),
     packaged: app.isPackaged,
     folder: join(dataFolder, "updates"),
-    gh: process.env.ASSISTANT_GH,
-    off: app.isPackaged || process.env.ASSISTANT_GH ? null : "Only the packaged app can update.",
+    releases: process.env.ASSISTANT_RELEASES,
+    off:
+      app.isPackaged || process.env.ASSISTANT_RELEASES ? null : "Only the packaged app can update.",
     isBusy: () => preparing || assistant.busy || speech.busy,
     onChange: (update) => send(EVENTS.update, update),
     quit: () => app.quit(),

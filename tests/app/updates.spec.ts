@@ -1,12 +1,48 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { delimiter, join, resolve } from "node:path";
 import { type App, expect, test } from "./app";
 
 const FAKES = resolve("tests/fakes/update");
 
+const ZIP = Buffer.alloc(10_000, "new version");
+
+/** Pretends to be GitHub, with one release to download. */
+const github = createServer((request, response) => {
+  const [, version, wanted] = request.url!.split("/");
+  if (wanted === "zip") {
+    response.write(ZIP.subarray(0, 5_000));
+    setTimeout(() => response.end(ZIP.subarray(5_000)), 1_000);
+    return;
+  }
+  if (version === "none") return void response.writeHead(404).end();
+  const content = version === "9.9.9" ? "something else" : ZIP;
+  response.end(
+    JSON.stringify({
+      tag_name: `v${version}`,
+      body: "## What's Changed\n* Add web search by @someone in https://github.com/a/b/pull/9\n",
+      assets: [
+        {
+          name: "app.zip",
+          size: ZIP.length,
+          digest: `sha256:${createHash("sha256").update(content).digest("hex")}`,
+          browser_download_url: `${address()}/${version}/zip`,
+        },
+      ],
+    }),
+  );
+});
+const address = () => `http://127.0.0.1:${(github.address() as AddressInfo).port}`;
+
+test.beforeAll(() => new Promise<void>((resolve) => github.listen(0, "127.0.0.1", resolve)));
+test.afterAll(() => void github.close());
+
 const open = (app: App, release: string) =>
   app.open({
-    ASSISTANT_GH: join(FAKES, "gh"),
+    // Port 9 is closed, as if there were no internet.
+    ASSISTANT_RELEASES: release === "offline" ? "http://127.0.0.1:9" : `${address()}/${release}`,
     PATH: `${FAKES}${delimiter}${process.env.PATH}`,
     FAKE_RELEASE: release,
   });
@@ -70,7 +106,7 @@ test("a damaged download is refused", async ({ app }) => {
   expect(existsSync(join(app.dataFolder, "updates"))).toBe(false);
 });
 
-test("says so when there is nothing new, or no sign-in", async ({ app }) => {
+test("says so when there is nothing new, or no connection", async ({ app }) => {
   await open(app, "0.0.1");
   await settings(app);
   await part(app).getByRole("button", { name: "Check now" }).click();
@@ -78,13 +114,19 @@ test("says so when there is nothing new, or no sign-in", async ({ app }) => {
   await expect(card(app)).toBeHidden();
   await app.close();
 
-  await open(app, "signed-out");
+  await open(app, "none");
+  await settings(app);
+  await part(app).getByRole("button", { name: "Check now" }).click();
+  await expect(part(app)).toContainText("This was the newest version at");
+  await app.close();
+
+  await open(app, "offline");
   await settings(app);
   // The check at the start says nothing.
   await expect(part(app).getByRole("button", { name: "Check now" })).toBeEnabled();
   await expect(part(app).getByRole("alert")).toBeHidden();
   await part(app).getByRole("button", { name: "Check now" }).click();
-  await expect(part(app).getByRole("alert")).toContainText("gh auth login");
+  await expect(part(app).getByRole("alert")).toContainText("Check your connection");
 });
 
 test("does not look by itself when that is turned off", async ({ app }) => {

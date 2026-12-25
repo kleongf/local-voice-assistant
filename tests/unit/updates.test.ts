@@ -27,15 +27,21 @@ describe("readRelease", () => {
     JSON.stringify({
       tag_name: "v0.1.12",
       body: "## What's Changed\n* Fix it by @me by @someone in https://github.com/a/b/pull/1\n\n**Full Changelog**: https://x",
-      assets: [{ name: "app.zip", size: 5, digest: `sha256:${"a".repeat(64)}` }],
+      assets: [
+        {
+          name: "app.zip",
+          size: 5,
+          digest: `sha256:${"a".repeat(64)}`,
+          browser_download_url: "https://x/app.zip",
+        },
+      ],
       ...changes,
     });
 
   test("finds the version, the download, and what is new", () => {
     expect(readRelease(release({}))).toEqual({
       version: "0.1.12",
-      tag: "v0.1.12",
-      file: "app.zip",
+      url: "https://x/app.zip",
       size: 5,
       sha256: "a".repeat(64),
       notes: ["Fix it by @me"],

@@ -1,14 +1,14 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { constants, createReadStream, existsSync, readFileSync } from "node:fs";
-import { access, mkdir, rm, stat, statfs } from "node:fs/promises";
-import { homedir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { constants, createWriteStream, existsSync, readFileSync } from "node:fs";
+import { access, mkdir, rm, statfs } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import type { AppUpdate, Update, UpdateState } from "@shared/types";
 import { SWAP } from "./swap";
 
-const REPOSITORY = "kleongf/local-voice-assistant";
+const RELEASES = "https://api.github.com/repos/kleongf/local-voice-assistant/releases/latest";
 const APP_ID = "com.kleongf.local-voice-assistant";
 const APP_FOLDER = "Local Voice Assistant.app";
 const CHECK_EVERY_MS = 4 * 60 * 60_000;
@@ -28,8 +28,8 @@ interface Options {
   packaged: boolean;
   /** For the download and the version that was replaced. */
   folder: string;
-  /** Where GitHub's command line tool is, if not in the usual places. */
-  gh?: string;
+  /** Where to ask for the newest release, instead of GitHub. */
+  releases?: string;
   /** Why this copy cannot be updated. */
   off: string | null;
   /** Restarting now would interrupt something. */
@@ -40,17 +40,15 @@ interface Options {
 }
 
 interface Release extends Update {
-  tag: string;
-  file: string;
+  url: string;
   sha256: string;
 }
 
 /**
  * Replaces the app with the newest release on GitHub.
  *
- * The repository is private, so GitHub's own tool does the talking, with the
- * sign-in it already has. This app never sees it. Electron's own updater needs
- * an Apple developer ID, which the app does not have.
+ * Electron's own updater needs an Apple developer ID, which the app does not
+ * have.
  */
 export class Updates {
   private now: UpdateState;
@@ -161,20 +159,15 @@ export class Updates {
   }
 
   private async findRelease(): Promise<Release | null> {
-    let answer: string;
-    try {
-      answer = await this.gh(["api", `repos/${REPOSITORY}/releases/latest`]);
-    } catch (error) {
-      // GitHub gives the same answer when there is no release and when the
-      // account may not see the repository.
-      if (error instanceof Error && error.message.includes("HTTP 404")) {
-        const seen = await this.gh(["api", `repos/${REPOSITORY}`]).catch(() => null);
-        if (seen) return null;
-        throw new UpdateError("The GitHub account on this Mac can’t see the app’s repository.");
-      }
-      throw error;
+    const answer = await get(this.options.releases ?? RELEASES, AbortSignal.timeout(20_000));
+    // Nothing has been released yet.
+    if (answer.status === 404) return null;
+    // Without an account, GitHub answers 60 questions an hour.
+    if (answer.status === 403 || answer.status === 429) {
+      throw new UpdateError("GitHub is not taking more questions right now. Try again in an hour.");
     }
-    return readRelease(answer);
+    if (!answer.ok) throw unreachable(answer.status);
+    return readRelease(await answer.text());
   }
 
   /** Returns the folder of the app, if it can be replaced. */
@@ -203,24 +196,31 @@ export class Updates {
   private async download(release: Release, signal: AbortSignal): Promise<string> {
     const { folder } = this.options;
     const zip = join(folder, "update.zip");
-    const progress = setInterval(() => {
-      void stat(zip).then(
-        ({ size }) => {
-          if (this.now.state === "downloading") this.set({ ...this.now, done: size });
-        },
-        () => {},
-      );
-    }, 300);
+    const hash = createHash("sha256");
+    const answer = await get(release.url, signal);
+    if (!answer.ok || !answer.body) throw unreachable(answer.status);
+    let done = 0;
+    let shownAt = 0;
+    const count = async function* (this: Updates, chunks: AsyncIterable<Uint8Array>) {
+      for await (const chunk of chunks) {
+        hash.update(chunk);
+        done += chunk.length;
+        if (Date.now() - shownAt > 200) {
+          shownAt = Date.now();
+          this.set({ state: "downloading", update: updateOf(release), done });
+        }
+        yield chunk;
+      }
+    }.bind(this);
     try {
-      await this.gh(
-        // prettier-ignore
-        ["release", "download", release.tag, "--repo", REPOSITORY, "--pattern", release.file, "--output", zip],
-        signal,
-      );
-    } finally {
-      clearInterval(progress);
+      await pipeline(answer.body, count, createWriteStream(zip), { signal });
+    } catch (error) {
+      signal.throwIfAborted();
+      const full = (error as NodeJS.ErrnoException).code === "ENOSPC";
+      throw full ? new UpdateError("The disk is full.") : unreachable(error);
     }
-    if ((await sha256(zip)) !== release.sha256) {
+    this.set({ state: "downloading", update: updateOf(release), done });
+    if (hash.digest("hex") !== release.sha256) {
       throw new UpdateError("The download was damaged. Try again.");
     }
     const unpacked = join(folder, "new");
@@ -257,33 +257,6 @@ export class Updates {
     this.options.quit();
   }
 
-  private async gh(args: string[], signal?: AbortSignal): Promise<string> {
-    const program = this.options.gh ?? findGh();
-    if (!program) {
-      throw new UpdateError(
-        "Updates come through GitHub’s command line tool, which is not on this Mac. Install it with “brew install gh”, then run “gh auth login”.",
-      );
-    }
-    try {
-      const env = { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" };
-      const { stdout } = await run(program, args, { env, signal, maxBuffer: 10_000_000 });
-      return stdout;
-    } catch (error) {
-      signal?.throwIfAborted();
-      const { code, stderr = "" } = error as { code?: unknown; stderr?: string };
-      this.options.log(`[update] gh: ${stderr.trim() || String(error)}`);
-      // The tool's exit code for a missing sign-in is 4.
-      if (code === 4 || stderr.includes("HTTP 401")) {
-        throw new UpdateError(
-          "GitHub’s command line tool is not signed in. Run “gh auth login” in Terminal, then try again.",
-          { cause: error },
-        );
-      }
-      if (stderr.includes("HTTP 404")) throw new Error("HTTP 404", { cause: error });
-      throw new UpdateError("GitHub can’t be reached. Check your connection.", { cause: error });
-    }
-  }
-
   private async clean(): Promise<void> {
     await rm(this.options.folder, { recursive: true, force: true }).catch((error: unknown) =>
       this.options.log(`[update] ${String(error)}`),
@@ -307,22 +280,23 @@ function updateOf({ version, notes, size }: Release): Update {
   return { version, notes, size };
 }
 
-/** An app opened from the Finder does not know where Homebrew's programs are. */
-function findGh(): string | undefined {
-  const places = [
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    join(homedir(), ".local/bin"),
-    ...(process.env.PATH ?? "").split(delimiter),
-  ];
-  return places.map((place) => join(place, "gh")).find((path) => existsSync(path));
+async function get(url: string, signal: AbortSignal): Promise<Response> {
+  try {
+    return await fetch(url, { signal });
+  } catch (error) {
+    throw unreachable(error);
+  }
+}
+
+function unreachable(cause: unknown): UpdateError {
+  return new UpdateError("GitHub can’t be reached. Check your connection.", { cause });
 }
 
 export function readRelease(json: string): Release {
   const { tag_name, body, assets } = JSON.parse(json) as {
     tag_name: string;
     body: string | null;
-    assets: { name: string; size: number; digest: string | null }[];
+    assets: { name: string; size: number; digest: string | null; browser_download_url: string }[];
   };
   const version = /^v(\d+\.\d+\.\d+)$/.exec(tag_name)?.[1];
   const zip = assets.find(({ name }) => name.endsWith(".zip"));
@@ -332,8 +306,7 @@ export function readRelease(json: string): Release {
   }
   return {
     version,
-    tag: tag_name,
-    file: zip.name,
+    url: zip.browser_download_url,
     size: zip.size,
     sha256,
     // GitHub writes "* Title by @someone in https://…" for each pull request.
@@ -347,12 +320,6 @@ export function isNewer(version: string, than: string): boolean {
   const [a, b] = [version, than].map((text) => text.split(".").map(Number));
   const at = a!.findIndex((part, index) => part !== b![index]);
   return at !== -1 && a![at]! > (b![at] ?? 0);
-}
-
-async function sha256(path: string): Promise<string> {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
-  return hash.digest("hex");
 }
 
 const gigabytes = (bytes: number) => (bytes / 1e9).toFixed(1);

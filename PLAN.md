@@ -247,12 +247,12 @@ Settings cover the page that is open, and closing them brings it back.
 
 After each merge, GitHub Actions runs the tests, builds the app on a Mac, and publishes it as release `0.1.<one more than the last>`. `npm run release` does that from a Mac too. `updates.ts` finds the newest release, and one click installs it.
 
-- **GitHub's own tool does the download.** The repository is private, and `gh` is already signed in on Kevin's Mac. So the app holds no token, and the repository does not have to be public.
+- **No sign-in is needed,** because the repository is public. The app holds no token.
 - **Electron's updater is not used,** because it only accepts apps signed with an Apple developer ID. Instead the app checks the download itself: the checksum that GitHub gives, the seal of the app, its name, and its version.
 - **A small script swaps the two versions** (`swap.ts`) once the app has closed, by renaming folders. It keeps the old version and a copy of the chat database until the new version shows its window. If that never happens, it puts both back and the app says so.
 - **It never interrupts.** The restart waits for answers, commands, questions to the user, transcription, setup, recordings, unsent files, and typing. "Cancel" works until the restart.
 - **It needs about five times the download** in free space for a moment, and checks that first.
-- **What it costs:** GitHub's free plan includes $12 of Actions a month for private repositories, and a minute on a Mac costs $0.062. That is about 190 minutes.
+- **It costs nothing,** because GitHub's standard runners are free for public repositories.
 - **Permissions:** without a developer ID, macOS sees each version as another app, and may ask for the microphone again.
 
 ### Avatar
