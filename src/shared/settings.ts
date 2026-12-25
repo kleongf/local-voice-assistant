@@ -31,6 +31,10 @@ export const PALETTES = {
 
 export type PaletteId = keyof typeof PALETTES | "custom";
 
+/** Each one is built in renderer/src/avatar/characters.ts. */
+export const AVATARS = { robot: "Robot", cat: "Cat" } as const;
+export type AvatarId = keyof typeof AVATARS;
+
 /**
  * Things a shortcut can do, with the keys they start with. The names of the
  * keys are those of KeyboardEvent.code, after Control, Alt, Shift, and Meta.
@@ -42,6 +46,7 @@ export const ACTIONS = {
   sidebar: { label: "Show or hide the sidebar", keys: "Meta+KeyB" },
   thinking: { label: "Turn “Think first” on or off", keys: "Shift+Meta+KeyT" },
   mode: { label: "Switch between light and dark", keys: "Shift+Meta+KeyL" },
+  avatar: { label: "Show or hide the avatar", keys: "Shift+Meta+KeyA" },
   settings: { label: "Open or close settings", keys: "Meta+Comma" },
 } satisfies Record<string, { label: string; keys: string }>;
 
@@ -56,6 +61,8 @@ export interface Settings {
   sendKeys: SendKeys;
   /** Shows the most useful keys under the text box. */
   keyHints: boolean;
+  avatarVisible: boolean;
+  avatarCharacter: AvatarId;
   /** Only the shortcuts that were changed. */
   keys: Partial<Record<Action, string>>;
 }
@@ -67,6 +74,8 @@ export const DEFAULT_SETTINGS: Settings = {
   textSize: "medium",
   sendKeys: "enter",
   keyHints: true,
+  avatarVisible: true,
+  avatarCharacter: "robot",
   keys: {},
 };
 
@@ -90,6 +99,8 @@ const CHECKS: { [Name in keyof Settings]: (value: unknown) => boolean } = {
   textSize: oneOf(TEXT_SIZES),
   sendKeys: oneOf(SEND_KEYS),
   keyHints: isBoolean,
+  avatarVisible: isBoolean,
+  avatarCharacter: oneOf(Object.keys(AVATARS)),
   keys: isKeys,
 };
 

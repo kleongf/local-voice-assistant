@@ -29,6 +29,7 @@ import {
   openWorkspace,
   useStore,
 } from "../store";
+import { AvatarSwitch, SidebarAvatar } from "./Avatar";
 import DeleteDialog, { type Question } from "./DeleteDialog";
 
 /*
@@ -82,6 +83,7 @@ export default function Sidebar({
         >
           <SquarePen size={17} />
         </button>
+        <SidebarAvatar className="mt-auto mb-3 h-13 w-13" />
       </div>
     );
   }
@@ -93,6 +95,7 @@ export default function Sidebar({
       style={{ width: EXPANDED_WIDTH }}
     >
       <div className="drag flex h-13 shrink-0 items-center justify-end px-2">
+        <AvatarSwitch className={iconButton} />
         <button
           type="button"
           aria-label="Hide sidebar"
@@ -149,6 +152,7 @@ export default function Sidebar({
           </>
         )}
       </div>
+      <SidebarAvatar className="mx-auto h-40 w-full" />
       {current.length < chats.length && (
         <div className="shrink-0 border-t border-line py-1.5">
           <GlideGroup>
