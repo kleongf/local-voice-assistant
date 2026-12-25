@@ -1,9 +1,8 @@
+import type { WorkMode } from "@shared/types";
 import type { ToolCall } from "../tools";
 import { ProjectError, type ProjectFiles } from "./files";
 import { judgeCommand, type Verdict } from "./judge";
 import { type CommandResult, describeResult, runCommand } from "./run";
-
-export type WorkMode = "plan" | "build" | "debug";
 
 const path = { type: "string", description: "Path in the project, such as src/main.ts" };
 
@@ -69,13 +68,15 @@ export interface ToolContext {
   /** Asks the user if needed, and says if it may go ahead. */
   allow: (action: Exclude<Action, { kind: "read" }>) => Promise<boolean>;
   signal?: AbortSignal;
+  /** A command has written something. */
+  onOutput?: (text: string) => void;
 }
 
 const DECLINED = "The user did not allow this. Do not try it again. Ask what they want instead.";
 
 /** Run a tool call. What the mode does not allow is refused here, not by the model. */
 export async function runProjectTool(
-  { files, mode, reproduced, allow, signal }: ToolContext,
+  { files, mode, reproduced, allow, signal, onOutput }: ToolContext,
   call: ToolCall,
 ): Promise<ProjectResult> {
   try {
@@ -118,7 +119,7 @@ export async function runProjectTool(
         const modelSays = /^true$/i.test(String(given.destructive));
         const verdict = judgeCommand(command, files.folder, modelSays);
         if (!(await allow({ kind: "command", command, modelSays, verdict }))) return no;
-        const ran = await runCommand(command, files.folder, { signal });
+        const ran = await runCommand(command, files.folder, { signal, onOutput });
         return { result: describeResult(ran), failed: ran.exitCode !== 0, command: ran };
       }
       default:

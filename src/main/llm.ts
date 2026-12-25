@@ -6,7 +6,7 @@ export const MODEL_STOPPED =
   "The chat model stopped before it finished. It is restarting, so try again.";
 
 /** The model server drops a tool call that it cannot make sense of. */
-const BROKEN_TOOL_CALL = "The model tried to make a file but got the format wrong. Try again.";
+const BROKEN_TOOL_CALL = "The model tried to use a tool but got the format wrong. Try again.";
 
 export interface PromptMessage {
   role: "system" | "user" | "assistant" | "tool";
@@ -128,6 +128,7 @@ export function buildPrompt(
   history: HistoryMessage[],
   limit = HISTORY_TOKENS,
   { fileNames = [], summary = "" }: Earlier = {},
+  tools: object[] = TOOLS,
 ): { messages: PromptMessage[]; trimmed: boolean; kept: HistoryMessage[] } {
   const usable = history
     .map((message) => ({ message, role: message.role, prompt: messagePrompt(message) }))
@@ -137,7 +138,7 @@ export function buildPrompt(
     ? "\n\nThe first part of this chat is not shown any more. Your summary of it:\n" +
       `<summary>\n${summary}\n</summary>`
     : "";
-  const room = Math.max(limit - estimateTokens(system + recap + JSON.stringify(TOOLS)), 0);
+  const room = Math.max(limit - estimateTokens(system + recap + JSON.stringify(tools)), 0);
   let used = 0;
   let start = 0;
   sizes.forEach((size, index) => {

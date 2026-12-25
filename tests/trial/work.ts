@@ -1,3 +1,4 @@
+import type { WorkMode } from "@shared/types";
 import { type ChatServer, type PromptMessage, roundPrompt, streamAnswer } from "../../src/main/llm";
 import type { ProjectFiles } from "../../src/main/project/files";
 import type { ToolCall } from "../../src/main/tools";
@@ -7,12 +8,7 @@ import {
   MODE_PROMPTS,
   PROJECT_PROMPT,
 } from "../../src/main/project/modes";
-import {
-  type Action,
-  PROJECT_TOOLS,
-  runProjectTool,
-  type WorkMode,
-} from "../../src/main/project/tools";
+import { type Action, PROJECT_TOOLS, runProjectTool } from "../../src/main/project/tools";
 
 export interface Work {
   answer: string;

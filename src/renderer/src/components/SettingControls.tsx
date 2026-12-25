@@ -42,7 +42,7 @@ export function Choices<Value extends string>({
 }: {
   label: string;
   value: Value;
-  choices: { value: Value; label: string; icon?: ReactNode }[];
+  choices: { value: Value; label: string; title?: string; icon?: ReactNode }[];
   onChange: (value: Value) => void;
 }) {
   return (
@@ -56,6 +56,7 @@ export function Choices<Value extends string>({
         <Radio.Root
           key={choice.value}
           value={choice.value}
+          title={choice.title}
           className="flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors duration-150 hover:text-ink data-checked:bg-surface data-checked:text-accent-ink data-checked:shadow-btn"
         >
           {choice.icon}

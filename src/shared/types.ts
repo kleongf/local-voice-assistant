@@ -15,7 +15,23 @@ export interface Chat {
   workspaceId: string | null;
   /** Kept, but out of the way. */
   archived: boolean;
+  /** For chats in a workspace with a project folder. */
+  work: Work;
+  /** The answer waits until the user allows something. */
+  asking: boolean;
 }
+
+/** Plan can only look. Debug has to see the problem before it changes files. */
+export type WorkMode = "plan" | "build" | "debug";
+
+/** How a chat works on a project. */
+export interface Work {
+  mode: WorkMode;
+  /** Only asks before commands that may be destructive, not before each change. */
+  auto: boolean;
+}
+
+export const FIRST_WORK: Work = { mode: "build", auto: false };
 
 /** A file whose text the app has read. The file itself is not kept. */
 export interface FileInfo {
@@ -34,6 +50,8 @@ export interface Workspace {
   instructions: string;
   /** Oldest first. */
   files: FileInfo[];
+  /** The project that its chats work on, if any. */
+  folder: string | null;
   createdAt: number;
 }
 
@@ -41,6 +59,37 @@ export interface Workspace {
 export interface FileUse {
   name: string;
   part: boolean;
+}
+
+/** What a command may do, as far as the app can tell. */
+export type Danger = "safe" | "destructive" | "unknown";
+
+/** What a tool call does in the project folder, for the user to see. */
+export interface ProjectStep {
+  state: "running" | "asking" | "done" | "declined" | "stopped";
+  /** Why the user is asked, or was. */
+  reason?: string;
+  /** For a file. The patch is in the format of a diff. */
+  change?: { path: string; patch: string };
+  command?: {
+    command: string;
+    danger: Danger;
+    output: string;
+    /** Null while it runs, or if it was stopped. */
+    exitCode: number | null;
+    timedOut: boolean;
+  };
+}
+
+export interface FileChange {
+  path: string;
+  kind: "added" | "changed" | "deleted";
+}
+
+/** What an answer did to the project folder. */
+export interface ProjectChanges {
+  files: FileChange[];
+  undone: boolean;
 }
 
 /** Something the model did with a tool while answering. */
@@ -57,6 +106,8 @@ export interface ToolStep {
   at: number;
   /** Steps with the same number were asked for together. */
   round: number;
+  /** Only for the tools of a project. */
+  project?: ProjectStep;
 }
 
 /** A file the model made. */
@@ -82,6 +133,8 @@ export interface Message {
   thinking: string;
   thinkingMs: number;
   steps: ToolStep[];
+  /** Null if the answer changed no files. */
+  changes: ProjectChanges | null;
   status: MessageStatus;
   error: string | null;
   /** The oldest messages were left out so that the rest would fit. */
@@ -112,6 +165,8 @@ export interface NewMessage {
   fileIds: string[];
   /** Where a new chat goes. An existing chat stays where it is. */
   workspaceId: string | null;
+  /** How a new chat works on a project. */
+  work?: Work;
 }
 
 export type ContextKind = "instructions" | "workspace" | "summary" | "files" | "messages";
@@ -194,6 +249,10 @@ export interface AssistantApi {
   updateWorkspace(id: string, changes: { name?: string; instructions?: string }): Promise<void>;
   /** Its chats go back to the main list. */
   deleteWorkspace(id: string): Promise<void>;
+  /** Lets the user pick the project folder of a workspace. */
+  chooseFolder(workspaceId: string): Promise<void>;
+  /** The folder itself stays as it is. */
+  removeFolder(workspaceId: string): Promise<void>;
 
   /** Reads a file for a workspace, or for a message that will be sent. */
   addFile(workspaceId: string | null, name: string, bytes: Uint8Array): Promise<FileInfo>;
@@ -208,6 +267,11 @@ export interface AssistantApi {
   /** Replaces the last answer with a new one. */
   answerAgain(chatId: string, options: AnswerOptions): Promise<ChatWithMessages>;
   stopAnswer(chatId: string): Promise<void>;
+  setWork(chatId: string, work: Work): Promise<void>;
+  /** Answer a step that is asking. */
+  decideStep(chatId: string, stepId: string, allowed: boolean): Promise<void>;
+  /** Put the files back that an answer changed. */
+  undoChanges(messageId: string): Promise<void>;
   onMessage(listener: (message: Message) => void): () => void;
 
   /** With no chat, for a new one in this workspace. */

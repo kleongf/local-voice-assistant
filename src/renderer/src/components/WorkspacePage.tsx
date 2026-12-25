@@ -1,6 +1,15 @@
 import { fitsWhole, MAX_INSTRUCTIONS } from "@shared/files";
 import type { FileInfo, Workspace } from "@shared/types";
-import { FileText, Folder, LoaderCircle, Plus, SquarePen, Trash2, X } from "lucide-react";
+import {
+  FileText,
+  Folder,
+  FolderCode,
+  LoaderCircle,
+  Plus,
+  SquarePen,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fileTone, workspaceTone } from "../colors";
 import { addFile, deleteWorkspace, newChat, openChat, showError, useStore } from "../store";
@@ -57,6 +66,7 @@ function Page({ workspace }: { workspace: Workspace }) {
         </button>
       </div>
       <Instructions workspace={workspace} />
+      <Project workspace={workspace} />
       <Files workspace={workspace} />
       <Chats workspace={workspace} />
       <DeleteDialog question={question} onClose={() => setQuestion(null)} />
@@ -114,6 +124,46 @@ function Instructions({ workspace: { id, instructions } }: { workspace: Workspac
         onBlur={() => unsaved.current?.()}
         className="block w-full resize-y rounded-card border border-line bg-surface px-3 py-2.5 text-[13.5px] leading-[1.55] outline-none placeholder:text-ink-3 focus:border-line-strong"
       />
+    </Part>
+  );
+}
+
+function Project({ workspace: { id, folder } }: { workspace: Workspace }) {
+  return (
+    <Part
+      title="Project folder"
+      about="Chats here can search it, change its files, and run commands in it."
+      action={
+        <button
+          type="button"
+          onClick={() => void window.assistant.chooseFolder(id).catch(showError)}
+          className={smallButton}
+        >
+          <FolderCode size={14} /> {folder ? "Change" : "Choose folder"}
+        </button>
+      }
+    >
+      {folder ? (
+        <div className="flex h-11 items-center gap-2.5 rounded-card border border-line px-3">
+          <FolderCode size={15} className="shrink-0 text-ink-3" />
+          <span title={folder} className="min-w-0 flex-1 truncate font-mono text-[12px]">
+            {folder}
+          </span>
+          <button
+            type="button"
+            aria-label="Stop using this folder"
+            title="Stop using this folder. Nothing in it is deleted."
+            onClick={() => void window.assistant.removeFolder(id).catch(showError)}
+            className="flex size-6 shrink-0 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover-2 hover:text-ink"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      ) : (
+        <p className="text-[13px] text-ink-3">
+          None yet. You approve each change and command, unless you switch a chat to Auto.
+        </p>
+      )}
     </Part>
   );
 }

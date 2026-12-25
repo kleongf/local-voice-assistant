@@ -187,9 +187,9 @@ The database is `chats.db` in the app's data folder, `~/Library/Application Supp
 
 | Table | Main columns |
 |---|---|
-| `workspaces` | id, name, instructions, created_at |
-| `chats` | id, workspace_id, title, title_is_custom, draft, archived, summary, summary_through, summary_partial, created_at, updated_at |
-| `messages` | id, chat_id, position, role, content, thinking, thinking_ms, steps, status, error, trimmed, context, sources, created_at |
+| `workspaces` | id, name, instructions, folder, created_at |
+| `chats` | id, workspace_id, title, title_is_custom, draft, archived, summary, summary_through, summary_partial, mode, auto, created_at, updated_at |
+| `messages` | id, chat_id, position, role, content, thinking, thinking_ms, steps, status, error, trimmed, context, sources, changes, created_at |
 | `files` | id, name, size, tokens, workspace_id or message_id, created_at |
 | `passages`, `passages_fts` | The text of the files in pieces, and its index |
 | `artifacts` | id, chat_id, name, created_at, uploaded_version, deleted |
@@ -208,6 +208,23 @@ The model can make files with three tools: `write_file`, `edit_file`, and `read_
 - **Another cloud** needs only the three methods of `Cloud` in `artifacts.ts`.
 - **Earlier tool calls stay in the prompt** exactly as they were, so that the model server recognizes what it has read. When they no longer fit, the model is told the names of its files instead.
 - **Web pages made by the model are kept apart.** They run in a sandbox, cannot load or send anything, and cannot leave for another website, so links to other sites do not work inside them.
+
+### Projects
+
+A workspace can have a project folder. Its chats then get five other tools, `search_files`, `read_file`, `edit_file`, `write_file`, and `run_command`, in place of the ones for artifacts. The code is in `src/main/project/`.
+
+- **Two switches for each chat.** The mode (Plan, Build, or Debug) says what the model may do, and approvals (Ask for edits or Auto) say when it has to ask. The app enforces both, whatever the model does. Switching to Build is also the way around Debug's rule that a command comes first.
+- **The mode's instructions go in front of the newest message,** not into the system prompt, so that the model server still recognizes the chat after a switch.
+- **Every command is tagged** safe, destructive, or unknown, in `judge.ts`. A command is safe only if every part of it is on a list of commands known to be harmless. `cc-safety-net` and the model's own opinion can add a warning, but never take one away. Auto stops at everything that is not safe. That includes running a file of the project, such as `node report.js`, because the app cannot tell what it does.
+- **Commands run in a sandbox,** `@anthropic-ai/sandbox-runtime`, for at most 60 seconds. They write only in the project and in a temporary folder, read nothing else in the home folder, and have no network. Git gets the user's name and email, but not the settings file.
+- **File tools stay in the project,** do not follow links out of it, and refuse `.git` and files that usually hold passwords. An edit needs a file that the model has read and that has not changed since.
+- **Undo.** Before an answer's first change, the project is copied to `restore/` in the app's data folder, which takes almost no space on a Mac's disk. Each step records what it changed, so edits the user makes meanwhile are kept. If a file has changed again since, nothing is undone. Folders such as `node_modules` and `.git` are left out, and copies of the last 20 answers are kept. If the folder is too large to copy, Auto asks before every change.
+- **While a step waits for the user, other chats go on.** If the app closes, the step is not done.
+- **An answer stops** after 15 rounds, or when the model asks for the same thing three times in a row.
+
+Tried with the real model on the M2 Air, once, with thinking off: it did 20 of 20 small jobs in 8.5 minutes, from 3 to 68 seconds each. These were tiny projects, so large ones may go worse.
+
+Not built yet: shortening old results within a long answer, commands that are always allowed, internet access for commands, and web browsing.
 
 ### Settings and colors
 
@@ -258,6 +275,15 @@ src/
     cloud.ts         uploads to the Worker
     context.ts       which files, and which parts of them, the model gets
     compact.ts       when and how a long chat is summarized
+    project/         work in a project folder
+      projects.ts    which folders are open, and where programs are
+      answer.ts      one answer's steps: ask, do, and record
+      tools.ts       the tools, and what each mode allows
+      modes.ts       instructions of each mode, and limits
+      files.ts       search, read, and change files
+      judge.ts       could this command be destructive?
+      run.ts         run a command in the sandbox
+      restore.ts     copies of files, for undo
     passages.ts      cut texts into passages, pick words to search for
     extract.ts       text out of PDFs, Word documents, and text files
     read-file.ts     run extract.ts in its own thread
@@ -290,6 +316,7 @@ tests/
   unit/              Vitest
   app/, fakes/       Playwright, with pretend models
   real/              Playwright, with the real models, on a Mac
+  trial/             20 small project jobs for the real model, on a Mac
 ```
 
 ## Milestones

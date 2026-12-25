@@ -403,8 +403,12 @@ function ChatRow({
       {chat.busy && (
         <span
           role="img"
-          aria-label="Answering"
-          className="ml-1 size-2 shrink-0 animate-pulse rounded-full bg-accent group-hover/row:hidden"
+          aria-label={chat.asking ? "Waiting for you" : "Answering"}
+          title={chat.asking ? "Waiting for you to allow something" : undefined}
+          className={clsx(
+            "ml-1 size-2 shrink-0 rounded-full group-hover/row:hidden",
+            chat.asking ? "bg-accent-2 ring-3 ring-accent-2-tint" : "animate-pulse bg-accent",
+          )}
         />
       )}
       <Menu.Root>

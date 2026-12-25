@@ -1,11 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Message } from "@shared/types";
+import type { Message, WorkMode } from "@shared/types";
+import { rgPath } from "@vscode/ripgrep";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Artifacts } from "../../src/main/artifacts";
 import { Assistant } from "../../src/main/assistant";
 import { contextUse } from "../../src/main/context";
+import { Projects } from "../../src/main/project/projects";
 import { ChatStore } from "../../src/main/db";
 import type { AnswerEvents, PromptMessage } from "../../src/main/llm";
 import * as llm from "../../src/main/llm";
@@ -56,13 +58,20 @@ beforeEach(() => {
     onChange: () => {},
     log: () => {},
   });
-  assistant = new Assistant(store, artifacts, () => Promise.resolve({ port: 1, token: "" }), {
-    onMessage: (message) => shown.push(message),
-    onChats: () => {},
-    onWorkspaces: () => {},
-    onContext: () => {},
-    log: () => {},
-  });
+  const projects = new Projects(folder, join(folder, "restore"), rgPath);
+  assistant = new Assistant(
+    store,
+    artifacts,
+    projects,
+    () => Promise.resolve({ port: 1, token: "" }),
+    {
+      onMessage: (message) => shown.push(message),
+      onChats: () => {},
+      onWorkspaces: () => {},
+      onContext: () => {},
+      log: () => {},
+    },
+  );
 });
 
 afterEach(() => {
@@ -467,5 +476,135 @@ describe("Assistant", () => {
     expect(content).toContain("Row 100 of");
     expect(content).not.toContain("Row 899 of");
     expect(content).not.toContain("[…]");
+  });
+});
+
+describe("Assistant in a project", () => {
+  let project: string;
+  let workspaceId: string;
+
+  beforeEach(() => {
+    project = mkdtempSync(join(tmpdir(), "assistant-project-"));
+    writeFileSync(join(project, "a.txt"), "one\n");
+    workspaceId = store.createWorkspace("Project").id;
+    store.setFolder(workspaceId, project);
+  });
+
+  afterEach(() => rmSync(project, { recursive: true }));
+
+  const text = () => readFileSync(join(project, "a.txt"), "utf8");
+  const use = (name: string, given: object): ToolCall[] => [
+    { id: "x", name, arguments: JSON.stringify(given) },
+  ];
+  const read = use("read_file", { path: "a.txt" });
+  const edit = use("edit_file", { path: "a.txt", old_text: "one", new_text: "two" });
+  const start = (mode: WorkMode, auto: boolean) =>
+    assistant.send(null, { ...say("change it", workspaceId), work: { mode, auto } }, quick).chat.id;
+
+  async function asking(chatId: string): Promise<string> {
+    return vi.waitFor(() => {
+      const step = last(chatId).steps.at(-1);
+      if (step?.project?.state !== "asking") throw new Error("It does not ask.");
+      return step.id;
+    });
+  }
+
+  test("asks first, lets other chats go on, and can be undone", async () => {
+    const id = start("build", false);
+    (await call(0)).finish(false, read);
+    (await call(1)).finish(false, edit);
+    const stepId = await asking(id);
+    expect(assistant.listChats()).toMatchObject([{ id, asking: true, busy: true }]);
+    expect(text()).toBe("one\n");
+
+    const other = assistant.send(null, say("hello"), quick).chat.id;
+    const between = await call(2);
+    assistant.decide(id, "another step", true);
+    assistant.decide(id, stepId, true);
+    between.finish();
+    await vi.waitFor(() => expect(last(other).status).toBe("done"));
+    const after = await call(3);
+    expect(after.prompt.at(-1)!.content).toBe("Changed a.txt.");
+    expect(text()).toBe("two\n");
+    after.say("Done.");
+    after.finish();
+    await vi.waitFor(() => expect(last(id).status).toBe("done"));
+    expect(last(id).changes).toEqual({
+      files: [{ path: "a.txt", kind: "changed" }],
+      undone: false,
+    });
+
+    await assistant.undo(last(id).id);
+    expect(text()).toBe("one\n");
+    expect(last(id).changes!.undone).toBe(true);
+    const count = calls.length;
+    assistant.send(id, say("and now?"), quick);
+    expect((await call(count)).prompt.at(-1)!.content).toContain("The user undid the file changes");
+  });
+
+  test("the mode goes in front of the message, and stays there", async () => {
+    const id = start("plan", false);
+    const first = await call(0);
+    expect(first.prompt[0]!.content).toContain("working in a project folder");
+    expect(first.prompt.at(-1)!.content).toMatch(/^\[Plan mode.*\]\n\nchange it$/);
+    first.say("1. Change a.txt.");
+    first.finish();
+    await vi.waitFor(() => expect(last(id).status).toBe("done"));
+    assistant.setWork(id, { mode: "build", auto: false });
+    const count = calls.length;
+    assistant.send(id, say("go"), quick);
+    const { prompt } = await call(count);
+    expect(prompt.slice(0, 2)).toEqual(first.prompt.slice(0, 2));
+    expect(prompt.at(-1)!.content).toMatch(/^\[Build mode/);
+  });
+
+  test("stopping while it asks changes nothing", async () => {
+    const id = start("build", false);
+    (await call(0)).finish(false, read);
+    (await call(1)).finish(false, edit);
+    const stepId = await asking(id);
+    assistant.stop(id);
+    await vi.waitFor(() => expect(last(id).status).toBe("stopped"));
+    assistant.decide(id, stepId, true);
+    expect(last(id).steps.at(-1)).toMatchObject({ failed: true, project: { state: "stopped" } });
+    expect(assistant.listChats()).toMatchObject([{ asking: false, busy: false }]);
+    expect(text()).toBe("one\n");
+  });
+
+  test("Auto asks before a command that may be destructive", async () => {
+    const id = start("build", true);
+    (await call(0)).finish(false, read);
+    (await call(1)).finish(false, edit);
+    const third = await call(2);
+    expect(text()).toBe("two\n");
+    third.finish(false, use("run_command", { command: "rm a.txt", destructive: false }));
+    assistant.decide(id, await asking(id), false);
+    expect((await call(3)).prompt.at(-1)!.content).toContain("did not allow this");
+    expect(last(id).steps.at(-1)!.project).toMatchObject({
+      state: "declined",
+      command: { danger: "destructive" },
+    });
+  });
+
+  test("Debug does not change files before a command has run", async () => {
+    start("debug", true);
+    (await call(0)).finish(false, read);
+    (await call(1)).finish(false, edit);
+    expect((await call(2)).prompt.at(-1)!.content).toContain("First run a command");
+    expect(text()).toBe("one\n");
+  });
+
+  test("stops a model that repeats itself, and pauses a long job", async () => {
+    const stuck = start("build", true);
+    for (let index = 0; index < 3; index++) (await call(index)).finish(false, read);
+    await vi.waitFor(() => expect(last(stuck).error).toContain("again and again"));
+
+    const from = calls.length;
+    const long = start("build", true);
+    for (let index = 0; index < 15; index++) {
+      const { finish } = await call(from + index);
+      finish(false, use("search_files", { text: String(index) }));
+    }
+    await vi.waitFor(() => expect(last(long).error).toContain("Continue"));
   });
 });

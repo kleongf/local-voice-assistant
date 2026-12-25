@@ -11,6 +11,8 @@ import {
 import type { ChatStore, Passage } from "./db";
 import { buildPrompt, type Earlier, estimateTokens, promptTokens } from "./llm";
 import { searchWords } from "./passages";
+import { PROJECT_PROMPT } from "./project/modes";
+import { PROJECT_TOOLS } from "./project/tools";
 import { TOOLS } from "./tools";
 
 const label = (name: string) => name.replace(/[<>"\s]+/g, " ").trim();
@@ -20,6 +22,12 @@ function wrap(name: string, text: string, excerpts = false): string {
   return `<file name="${label(name)}"${kind}>\n${text.trim()}\n</file>`;
 }
 
+const basePrompt = (workspace: Workspace | null) =>
+  workspace?.folder ? PROJECT_PROMPT : SYSTEM_PROMPT;
+
+/** A chat works on a project, or makes files of its own, but not both. */
+const toolsFor = (workspace: Workspace | null) => (workspace?.folder ? PROJECT_TOOLS : TOOLS);
+
 /**
  * The instructions every chat starts with. A workspace adds its own, and as
  * many of its files as are short enough. This stays the same from one question
@@ -27,7 +35,7 @@ function wrap(name: string, text: string, excerpts = false): string {
  */
 export function buildSystemPrompt(store: ChatStore, workspace: Workspace | null): string {
   if (!workspace) return SYSTEM_PROMPT;
-  const parts = [SYSTEM_PROMPT];
+  const parts = [basePrompt(workspace)];
   const instructions = workspace.instructions.trim();
   if (instructions) {
     parts.push(`The user wrote this for every chat in the workspace “${workspace.name}”:`);
@@ -54,6 +62,7 @@ export function buildSystemPrompt(store: ChatStore, workspace: Workspace | null)
 export interface Prompted {
   workspace: Workspace | null;
   system: string;
+  tools: object[];
   earlier: Earlier;
   /** Even the summary misses the oldest messages. */
   partial: boolean;
@@ -66,6 +75,7 @@ export function promptedBy(store: ChatStore, chatId: string): Prompted {
   return {
     workspace,
     system: buildSystemPrompt(store, workspace),
+    tools: toolsFor(workspace),
     earlier: {
       fileNames: store.listArtifacts(chatId).map(({ name }) => name),
       summary: summary?.text,
@@ -81,20 +91,24 @@ export function contextUse(
   workspaceId: string | null,
 ): Omit<ContextUse, "compacting"> {
   const chat = chatId === null ? null : store.getChat(chatId);
+  const newIn = workspaceId === null ? null : store.getWorkspace(workspaceId);
   const prompted = chat
     ? promptedBy(store, chat.id)
     : {
-        system: buildSystemPrompt(store, workspaceId ? store.getWorkspace(workspaceId) : null),
+        workspace: newIn,
+        system: buildSystemPrompt(store, newIn),
+        tools: toolsFor(newIn),
         earlier: {},
         partial: false,
       };
   const history = chat ? store.getHistory(chat.id) : [];
   const { system, earlier } = prompted;
-  const { messages, kept } = buildPrompt(system, history, HISTORY_TOKENS, earlier);
-  const tools = estimateTokens(JSON.stringify(TOOLS));
+  const { messages, kept } = buildPrompt(system, history, HISTORY_TOKENS, earlier, prompted.tools);
+  const tools = estimateTokens(JSON.stringify(prompted.tools));
+  const base = estimateTokens(basePrompt(prompted.workspace));
   const used = promptTokens(messages) + tools;
-  const instructions = estimateTokens(SYSTEM_PROMPT) + tools;
-  const workspace = estimateTokens(system) - estimateTokens(SYSTEM_PROMPT);
+  const instructions = base + tools;
+  const workspace = estimateTokens(system) - base;
   const summary = estimateTokens(messages[0]!.content) - estimateTokens(system);
   const keptIds = new Set(kept);
   const files = history

@@ -24,6 +24,21 @@ TOOL_CALLS = {
     ),
     "make a page": ("write_file", {"name": "counter.html", "content": PAGE}),
 }  # fmt: skip
+# What it does in a project, one call for each answer it gets.
+PROJECT_CALLS = {
+    "fix the greeting": [
+        ("read_file", {"path": "hello.txt"}),
+        ("edit_file", {"path": "hello.txt", "old_text": "Helo", "new_text": "Hello"}),
+        ("run_command", {"command": "cat hello.txt", "destructive": False}),
+    ],
+    "clean up": [
+        ("run_command", {"command": "ls", "destructive": False}),
+        ("run_command", {"command": "rm hello.txt", "destructive": True}),
+    ],
+    "just change it": [
+        ("edit_file", {"path": "hello.txt", "old_text": "Helo", "new_text": "Hello"}),
+    ],
+}  # fmt: skip
 FORMATTED = (Path(__file__).parent / "formatted.md").read_text()
 
 
@@ -57,9 +72,21 @@ class Handler(BaseHTTPRequestHandler):
         text = messages[-1]["content"]
         pause = 0.01
         finish = "stop"
+        asked = max(i for i, m in enumerate(messages) if m["role"] == "user")
+        tools = [tool["function"]["name"] for tool in body.get("tools") or []]
+        if "run_command" in tools:
+            question = messages[asked]["content"]
+            calls = next((c for words, c in PROJECT_CALLS.items() if words in question), [])
+            done = sum(m["role"] == "tool" for m in messages[asked:])
+            if done < len(calls):
+                name, arguments = calls[done]
+                function = {"name": name, "arguments": json.dumps(arguments)}
+                self.delta("tool_calls", tool_calls=[{"id": "call", "function": function}])
+                self.write("data: [DONE]")
+                return
         call = next((c for words, c in TOOL_CALLS.items() if words in text), None)
         if messages[-1]["role"] == "tool":
-            answer = "The file is ready."
+            answer = "I am done." if "run_command" in tools else "The file is ready."
         elif call and body.get("tools"):
             for written in range(1, 2000 if "slowly" in text else 40):
                 self.write(f": keepalive {written}/0")

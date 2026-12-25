@@ -1,4 +1,4 @@
-import type { WorkMode } from "../../src/main/project/tools";
+import type { WorkMode } from "@shared/types";
 import { FILES } from "./project";
 
 export interface Finished {

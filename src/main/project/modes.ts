@@ -1,4 +1,4 @@
-import type { WorkMode } from "./tools";
+import type { WorkMode } from "@shared/types";
 
 /** The same in every mode. Changing it would make the model reread the whole chat. */
 export const PROJECT_PROMPT = `You are a coding assistant working in a project folder on the user's Mac. You search, read, and change the project with your tools.
@@ -16,8 +16,7 @@ export const MODE_PROMPTS: Record<WorkMode, string> = {
   debug: `[Debug mode: first run a command that shows the problem. Then find the cause, make one small fix, and run the same command again.]`,
 };
 
-/** From the first test. Build is the quick one. */
-export const MODE_THINKS: Record<WorkMode, boolean> = { plan: true, build: false, debug: true };
-
 export const MAX_PROJECT_ROUNDS = 15;
 export const MAX_SAME_CALLS = 3;
+
+export const UNDONE = "[The user undid the file changes of your last answer.]";
