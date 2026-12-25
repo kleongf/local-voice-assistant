@@ -374,12 +374,6 @@ function main(): void {
       store.setFolder(workspaceId, folder);
       assistant.workspacesChanged();
     },
-    workInFolder: async (id, workspaceId) => {
-      const chatId = id === null ? null : text(id);
-      const current = workspace(workspaceId);
-      const folder = await pickFolder();
-      return folder && assistant.workIn(folder, chatId, current);
-    },
     removeFolder: (id) => {
       store.setFolder(text(id), null);
       assistant.workspacesChanged();

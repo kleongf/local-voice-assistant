@@ -286,17 +286,6 @@ const projectOf = ({ workspaces, workspaceId }: State): string | null =>
 /** The project folder that the open chat works on, if any. */
 export const useProject = (): string | null => useStore(projectOf);
 
-/** Give the open chat a project folder that the user picks. */
-export async function workInFolder(): Promise<void> {
-  const { chatId, workspaceId, pane } = get();
-  try {
-    const id = await api.workInFolder(chatId, workspaceId);
-    if (id && get().pane === pane) set({ workspaceId: id });
-  } catch (error) {
-    showError(error);
-  }
-}
-
 export async function setWork(work: Work): Promise<void> {
   const { chatId } = get();
   if (!chatId) set({ newWork: work });

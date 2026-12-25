@@ -196,6 +196,16 @@ body,
 
 /* ── answers ──────────────────────────────────────────── */
 
+/* The buttons of the text box lose their names when there is no room for them. */
+.text-box {
+  container: text-box / inline-size;
+}
+@container text-box (width < 650px) {
+  .name {
+    display: none;
+  }
+}
+
 .answer {
   font-size: var(--text);
   line-height: 1.65;

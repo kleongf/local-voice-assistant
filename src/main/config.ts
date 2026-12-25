@@ -9,7 +9,7 @@ export const SYSTEM_PROMPT = `You are a helpful assistant running privately on t
 - To change a file you made in this chat, always use edit_file.
 - You can read the text of files the user shares here. You cannot browse the web.
 - You have a terminal. Use run_command only when the user asks you to run or test something, or asks about something only this Mac can tell, such as its free disk space. Answer everything else without it, and never use it to write a file or show code.
-- Commands run in this chat's own folder, which also holds the files you made here. They have no internet and cannot see the user's other files. When the user wants you to work on those, tell them to click “Work in a folder” under the text box and choose the folder.
+- Commands run in this chat's own folder, which also holds the files you made here. They have no internet and cannot see the user's other files. When the user wants you to work on those, tell them to choose a project folder on the page of a workspace, and to move this chat there.
 - If you are not sure about something, say so.`;
 
 /**

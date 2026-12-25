@@ -1,6 +1,7 @@
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { Switch } from "@base-ui/react/switch";
+import clsx from "clsx";
 import type { ReactNode } from "react";
 
 /** A box of rows. */
@@ -33,16 +34,18 @@ export function Row({
   );
 }
 
-/** A few choices side by side, of which one is on. */
+/** A few choices side by side, of which one is on. Small ones fit beside the text box's buttons. */
 export function Choices<Value extends string>({
   label,
   value,
   choices,
+  small = false,
   onChange,
 }: {
   label: string;
   value: Value;
   choices: { value: Value; label: string; title?: string; icon?: ReactNode }[];
+  small?: boolean;
   onChange: (value: Value) => void;
 }) {
   return (
@@ -56,11 +59,15 @@ export function Choices<Value extends string>({
         <Radio.Root
           key={choice.value}
           value={choice.value}
-          title={choice.title}
-          className="flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-2.5 text-[12.5px] font-medium text-ink-2 transition-colors duration-150 hover:text-ink data-checked:bg-surface data-checked:text-accent-ink data-checked:shadow-btn"
+          aria-label={choice.label}
+          title={small ? `${choice.label}: ${choice.title}` : choice.title}
+          className={clsx(
+            "flex cursor-pointer items-center gap-1.5 rounded-[7px] font-medium text-ink-2 transition-colors duration-150 hover:text-ink data-checked:bg-surface data-checked:text-accent-ink data-checked:shadow-btn",
+            small ? "h-6 px-1.5 text-[12px]" : "h-7 px-2.5 text-[12.5px]",
+          )}
         >
           {choice.icon}
-          {choice.label}
+          {small ? <span className="name">{choice.label}</span> : choice.label}
         </Radio.Root>
       ))}
     </RadioGroup>

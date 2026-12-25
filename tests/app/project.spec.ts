@@ -124,29 +124,39 @@ test("a command can be allowed from now on, and taken back", async ({ app }, inf
   await expect(list).toBeHidden();
 });
 
-test("a chat without a project can get one", async ({ app }, info) => {
-  const folder = join(app.dataFolder, "..", `shop-${Date.now()}`);
-  await mkdir(folder);
-  await app.open();
-  await app.electron.evaluate(({ dialog }, path) => {
-    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
-  }, folder);
-  await app.send("do you have terminal access?");
-  await expect(app.chat("Pretend title")).toBeVisible();
-  await app.page.screenshot({ path: info.outputPath("plain.png") });
-  await button(app, "Work in a folder").click();
-  await expect(app.page.getByRole("radio", { name: "Build", exact: true })).toBeChecked();
-  await expect(app.page.getByTitle(/^Open the workspace “shop-/)).toBeVisible();
-  await app.send("write the report");
-  await button(app, "Don’t allow").click();
-  await expect(app.answers.last()).toContainText("I am done.");
-
-  // The same folder does not make a second workspace.
-  await app.page.getByRole("button", { name: "New chat", exact: true }).click();
-  await button(app, "Work in a folder").click();
-  await app.send("hello");
-  await expect(app.answers.last()).toContainText("hello");
-  await expect(app.page.getByRole("button", { name: /^Chats in shop-/ })).toHaveCount(1);
+test("the text box keeps its controls on one row, as icons when it is narrow", async ({
+  app,
+}, info) => {
+  await openProject(app);
+  const root = app.page.locator(".text-box");
+  await button(app, "Hide sidebar").click();
+  const names = root.locator(".name");
+  for (const [place, wide] of [
+    ["project", true],
+    ["project", false],
+    ["chat", false],
+    ["chat", true],
+  ] as const) {
+    await app.page.setViewportSize({ width: wide ? 1200 : 520, height: 700 });
+    if (place === "chat") await button(app, "New chat").click();
+    await expect(names.first()).toBeVisible({ visible: wide });
+    const controls = root.locator("button, [role=radio]");
+    const boxes = await controls.evaluateAll((all) =>
+      all.map((one) => {
+        const { top, height, right } = one.getBoundingClientRect();
+        return { middle: Math.round(top + height / 2), right };
+      }),
+    );
+    expect(new Set(boxes.map(({ middle }) => middle)).size).toBe(1);
+    const edge = await root.evaluate((box) => box.getBoundingClientRect().right);
+    expect(Math.max(...boxes.map(({ right }) => right))).toBeLessThanOrEqual(edge);
+    // They keep their names for screen readers.
+    await expect(button(app, "Think first")).toBeVisible();
+    await expect(app.page.getByRole("radio", { name: "Auto", exact: true })).toBeVisible();
+    await app.page.screenshot({
+      path: info.outputPath(`${place}-${wide ? "wide" : "narrow"}.png`),
+    });
+  }
 });
 
 test("an ordinary chat has a terminal too", async ({ app }, info) => {

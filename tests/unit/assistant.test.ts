@@ -644,11 +644,11 @@ describe("The terminal of an ordinary chat", () => {
     const { chat } = assistant.send(null, say("list my downloads"), quick);
     (await call(0)).finish(false, run("ls ~/no-such-folder"));
     assistant.decide(chat.id, (await asks(chat.id)).id, "once");
-    expect((await call(1)).prompt.at(-1)!.content).toContain("Work in a folder");
+    expect((await call(1)).prompt.at(-1)!.content).toContain("choose a project folder");
     // A command that fails for another reason does not need it.
     calls[1]!.finish(false, run("ls no-such-file"));
     assistant.decide(chat.id, (await asks(chat.id)).id, "once");
-    expect((await call(2)).prompt.at(-1)!.content).not.toContain("Work in a folder");
+    expect((await call(2)).prompt.at(-1)!.content).not.toContain("choose a project folder");
     calls[2]!.finish();
     await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
   });
@@ -810,11 +810,11 @@ describe("Assistant in a project", () => {
   test("a chat that gets a project later is told so once", async () => {
     const { chat } = assistant.send(null, say("run ls"), quick);
     const first = await call(0);
-    expect(first.prompt[0]!.content).toContain("Work in a folder");
-    first.say("Click it.");
+    expect(first.prompt[0]!.content).toContain("choose a project folder");
+    first.say("Move it.");
     first.finish();
     await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
-    expect(assistant.workIn(project, chat.id, null)).toBe(workspaceId);
+    store.moveChat(chat.id, workspaceId);
     for (const told of [true, false]) {
       const count = calls.length;
       assistant.send(chat.id, say("and now?"), quick);
