@@ -4,6 +4,8 @@ import { Slider } from "@base-ui/react/slider";
 import {
   type Action,
   ACTIONS,
+  type AvatarId,
+  AVATARS,
   keysFor,
   type Palette,
   type PaletteId,
@@ -34,6 +36,7 @@ export default function SettingsPage() {
         </button>
       </div>
       <Appearance />
+      <AvatarPart />
       <Writing />
       <Shortcuts />
     </PageFrame>
@@ -72,6 +75,37 @@ function Appearance() {
               { value: "medium", label: "Medium" },
               { value: "large", label: "Large" },
             ]}
+          />
+        </Row>
+      </Rows>
+    </Part>
+  );
+}
+
+function AvatarPart() {
+  const { avatarVisible, avatarCharacter } = useSettings();
+  return (
+    <Part title="Avatar">
+      <Rows>
+        <Row
+          label="Show the avatar"
+          about="It rests while nothing happens, and draws less while the model answers."
+        >
+          <Toggle
+            label="Show the avatar"
+            on={avatarVisible}
+            onChange={(on) => changeSettings({ avatarVisible: on })}
+          />
+        </Row>
+        <Row label="Character" about="It takes its color from the palette.">
+          <Choices
+            label="Character"
+            value={avatarCharacter}
+            onChange={(chosen) => changeSettings({ avatarCharacter: chosen })}
+            choices={(Object.keys(AVATARS) as AvatarId[]).map((id) => ({
+              value: id,
+              label: AVATARS[id],
+            }))}
           />
         </Row>
       </Rows>

@@ -25,6 +25,7 @@ import type { ReactNode } from "react";
 import { tone } from "../colors";
 import { answerAgain, openWorkspace, sendMessage, stopAnswer, useStore } from "../store";
 import { useVoice } from "../voice";
+import Avatar from "./Avatar";
 import ArtifactCard from "./ArtifactCard";
 import Composer from "./Composer";
 import FileChip from "./FileChip";
@@ -171,6 +172,7 @@ function Header() {
 function Welcome() {
   return (
     <div className="welcome flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-5">
+      <Avatar className="h-56 w-64 [@media(max-height:620px)]:hidden" />
       <h2 className="text-[22px] font-semibold tracking-[-0.02em]">What can I help with?</h2>
       <div className="flex w-full max-w-110 flex-col gap-2">
         {SUGGESTIONS.map(({ prompt, Icon, hue }) => (

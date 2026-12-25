@@ -34,6 +34,7 @@ import {
   setSidebarOpen,
   useStore,
 } from "../store";
+import { AvatarSwitch, SidebarAvatar } from "./Avatar";
 import DeleteDialog, { type Question } from "./DeleteDialog";
 
 /*
@@ -89,16 +90,19 @@ export default function Sidebar() {
         >
           <SquarePen size={17} className="text-accent-ink" />
         </button>
-        <button
-          type="button"
-          aria-label="Settings"
-          title={`Settings (${settingsKeys})`}
-          aria-pressed={settingsOpen}
-          className={clsx(iconButton, "mt-auto mb-2")}
-          onClick={() => setSettingsOpen(!settingsOpen)}
-        >
-          <Settings size={17} />
-        </button>
+        <div className="mt-auto mb-2 flex flex-col items-center gap-1">
+          <SidebarAvatar className="h-13 w-13" />
+          <button
+            type="button"
+            aria-label="Settings"
+            title={`Settings (${settingsKeys})`}
+            aria-pressed={settingsOpen}
+            className={iconButton}
+            onClick={() => setSettingsOpen(!settingsOpen)}
+          >
+            <Settings size={17} />
+          </button>
+        </div>
       </div>
     );
   }
@@ -110,6 +114,7 @@ export default function Sidebar() {
       style={{ width: EXPANDED_WIDTH }}
     >
       <div className="drag flex h-13 shrink-0 items-center justify-end px-2">
+        <AvatarSwitch className={iconButton} />
         <button
           type="button"
           aria-label="Hide sidebar"
@@ -174,6 +179,7 @@ export default function Sidebar() {
           </>
         )}
       </div>
+      <SidebarAvatar className="mx-auto h-40 w-full" />
       <div className="shrink-0 border-t border-line py-1.5">
         <GlideGroup>
           {current.length < chats.length && (
