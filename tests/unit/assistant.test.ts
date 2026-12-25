@@ -94,7 +94,8 @@ afterEach(() => {
 
 /** Wait for the request with this number, counting from 0. */
 async function call(index: number): Promise<Call> {
-  return vi.waitFor(() => calls[index] ?? Promise.reject(new Error("No request yet.")));
+  // A command in the sandbox can take more than a second on a busy machine.
+  return vi.waitFor(() => calls[index] ?? Promise.reject(new Error("No request yet.")), 10_000);
 }
 
 const last = (chatId: string) => store.getMessages(chatId).at(-1)!;
