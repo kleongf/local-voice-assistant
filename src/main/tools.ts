@@ -31,6 +31,10 @@ function tool(name: string, description: string, properties: Record<string, obje
 /** About as much as fits in the prompt besides the chat. */
 const MAX_READ_LENGTH = 16_000;
 
+/** Goes in front of a message that was sent with the switch on. */
+export const MAKE_FILE =
+  "[Make a file is on: save what the user asks for with write_file. To change a file you made in this chat, use edit_file.]";
+
 /** Projects have it too. */
 export const commandTool = (where: string) =>
   tool("run_command", `Run one shell command in ${where}, and get its output.`, {
@@ -63,7 +67,7 @@ export const TOOLS = [
   tool(
     "write_file",
     "Create a file the user can open, or replace all of an existing one. " +
-      "Only for a document, web page, or file the user asked for, not for code in an answer. " +
+      "Only make a new one when the message says [Make a file is on]. " +
       "Markdown is shown formatted, and HTML is shown as a working web page. " +
       "Put all CSS and JavaScript inside the HTML file, because it cannot load anything from the internet.",
     { name: file, content: { type: "string", description: "The whole file" } },
@@ -78,9 +82,17 @@ export const TOOLS = [
   ...WEB_TOOLS,
 ];
 
+export interface FileContext {
+  artifacts: Artifacts;
+  chatId: string;
+  /** Where the chat's commands run. */
+  folder: string;
+  /** Without it, only files that the model has already made can be changed. */
+  mayMake: boolean;
+}
+
 export async function runTool(
-  artifacts: Artifacts,
-  chatId: string,
+  { artifacts, chatId, folder, mayMake }: FileContext,
   call: ToolCall,
 ): Promise<ToolResult> {
   try {
@@ -92,7 +104,20 @@ export async function runTool(
     };
     switch (call.name) {
       case "write_file": {
-        const row = await artifacts.write(chatId, get("name"), get("content"));
+        const [name, content] = [get("name"), get("content")];
+        if (!mayMake && !(await artifacts.has(chatId, name))) {
+          // Small models forget the rule. Writing it all again would take as
+          // long as the first time, so the window shows it from this call.
+          const placed = await artifacts.place(folder, name, content);
+          return {
+            result:
+              "The user sees this in the chat. It is not saved as a file for them, because “Make a file” is off. " +
+              `Do not repeat it. Commands can use it as ${placed}.`,
+            failed: false,
+            artifactId: null,
+          };
+        }
+        const row = await artifacts.write(chatId, name, content);
         return done(`Saved ${row.name}. The user can see it.`, row.id);
       }
       case "edit_file": {

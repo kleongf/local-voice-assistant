@@ -1,6 +1,7 @@
 import type { ToolStep } from "@shared/types";
 import { FileText, TriangleAlert } from "lucide-react";
 import { fileTone } from "../colors";
+import FileContent from "./FileContent";
 import { openArtifact, useStore } from "../store";
 
 const DONE: Record<string, string> = {
@@ -14,6 +15,14 @@ export default function ArtifactCard({ step }: { step: ToolStep }) {
   const artifact = useStore(({ artifacts }) => artifacts.find(({ id }) => id === step.artifactId));
   const open = useStore((state) => state.openArtifactId === step.artifactId);
 
+  if (step.name === "write_file" && !step.failed && step.artifactId === null) {
+    const { name, content } = JSON.parse(step.arguments) as { name: string; content: string };
+    return (
+      <div className="my-2">
+        <FileContent name={name} content={content} />
+      </div>
+    );
+  }
   if (step.failed || !artifact) {
     return (
       <p className="my-2 flex items-center gap-2 text-[12.5px] text-ink-3">

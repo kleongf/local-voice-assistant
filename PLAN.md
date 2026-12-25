@@ -54,6 +54,7 @@ The MLX libraries we use are Python, so the two models run as Python processes t
 | Saved chats | SQLite, built into Electron through `node:sqlite` | One local file, with full-text search and no native add-on to compile. Tested in Electron 45.8.2 on Linux. |
 | Chat model | `mlx-lm` | Its built-in server already handles streaming, prompt caching, and separating thinking from the answer. Its Qwen3.5 code skips the checkpoint's vision weights, which we do not need. |
 | Speech to text | `parakeet-mlx` | Runs the requested Parakeet model on the Mac's GPU without NVIDIA's NeMo toolkit. |
+| Web pages | `defuddle`, `linkedom`, `minisearch`, `node-fetch`, `request-filtering-agent` | Take the text out of a page, pick the parts that matter, and keep out of the home network. |
 | Avatar | `three` | The usual library for 3D in a web page. |
 | Packaging | `electron-builder`, `uv` | Builds the `.app`. A bundled copy of `uv` installs the locked Python environment on first launch. |
 
@@ -205,6 +206,8 @@ The database is `chats.db` in the app's data folder, `~/Library/Application Supp
 
 The model can make files with three tools: `write_file`, `edit_file`, and `read_file`. `mlx_lm.server` already understands Qwen's tool calls, so `assistant.ts` only runs them and lets the model go on, for at most 8 rounds.
 
+- **"Make a file" is a switch for one message.** Without it, the model sometimes saved a file for a plain coding question. It puts a note in front of the message, as the project modes do, because leaving out the tools would make the model reread the whole chat. Answering again keeps the switch as it was.
+- **The app enforces the switch.** While it is off, a new file from `write_file` is shown in the chat as text or code instead, so nothing has to be written twice. It is also put in the folder of the chat's commands, so that code can be written and then run. Files that the model made earlier can always be changed.
 - **Each artifact is an ordinary file** in `artifacts/<id>/` in the app's data folder, and belongs to one chat. There is no second copy of its content in the database, so edits made in another program count too.
 - **Every artifact has a page** at `http://127.0.0.1:47821/a/<id>`, which checks for a new version every second. Markdown is formatted, web pages and SVG pictures are shown, and anything else is highlighted as code. The panel in the app shows the same page.
 - **Public links** are optional. After `npm run cloud:setup`, a Cloudflare Worker serves the same page from a Durable Object, which always returns the newest version. Public pages check every 5 seconds, because Cloudflare's free plan allows 100,000 requests a day. Uploads and deletions that fail are repeated until they work.
@@ -230,7 +233,25 @@ A workspace can have a project folder. Its chats then get five other tools, `sea
 
 Tried with the real model on the M2 Air, once, with thinking off: it did 20 of 20 small jobs in 8.5 minutes, from 3 to 68 seconds each. With thinking on, also once, it did 18 of 20 and took half again as long, so thinking stays off unless it is turned on. In both failures it said that broken code worked. These were tiny projects, so large ones may go worse.
 
-Not built yet: shortening old results within a long answer, internet access for commands, and web browsing.
+Not built yet: shortening old results within a long answer, internet access for commands, and clicking through websites or filling in forms.
+
+### Web
+
+The model can search the web with `web_search` and read a page with `read_page`, in every chat and project. The code is in `src/main/web/`.
+
+- **Searches go to DuckDuckGo,** on its plain page for browsers without JavaScript. It needs no account or key, and says that it does not keep a search history. It is not an official interface, so it can change, or refuse searches for a while if there are many. The chat then says so. Another service needs only a replacement for `searchWeb` in `search.ts`.
+- **What leaves the Mac is on screen.** Each search shows the words that were sent, and each page its address. The websites that are read see the Mac's internet address, as with any browser, but no cookies.
+- **The "Web" button** under the text box turns it off, and stays as it was left. The tools stay in the prompt, so that the model need not reread the chat. Instead, a note in front of the message says that they are off, and the app refuses them.
+- **Pages are cut down to what matters.** `defuddle` takes the main text out of a page, in a thread of its own. Of a long page, the model gets the start and the passages that best match what it is looking for (`minisearch`), up to about 1,500 tokens. One answer can read about 4,500 tokens from the web. PDFs work too. Pages that only appear with JavaScript do not.
+
+A page can hold text that is written to mislead the model, and a small model may follow it. So the app does not rely on the model here:
+
+- **Nothing runs by itself afterwards.** Once a chat has text from the web, every command and every change to a project asks first, even in Auto and even if it was always allowed.
+- **Only known pages open:** those that a search in the chat has found, and those the user wrote. Links on a page do not count. Otherwise a page could have the model open an address with something private in it.
+- **Pages cannot pretend to be the user.** Marks such as `<|im_start|>`, which the model would take for the real thing, are changed.
+- **Nothing in a private network opens.** `request-filtering-agent` checks the address really connected to, also after a redirect.
+
+A page can still make an answer wrong, or make the model search for something else, which the chat shows.
 
 ### Settings and colors
 
@@ -259,6 +280,7 @@ A character drawn with three.js stands above the empty chat, or at the bottom of
 - The window runs with context isolation and sandboxing on, and Node integration off. It can reach only the few functions the preload script exposes.
 - Only microphone permission is granted, and only to the app's own page.
 - HTML in an answer is shown as text, pictures are never loaded, and a strict content security policy blocks anything that does not ship with the app. Web links open in your normal browser.
+- The app goes online only for the setup, for the web while "Web" is on, and for artifacts once you connect a cloud. See [Web](#web).
 - Chats are stored only on this Mac. Artifacts are too, until you connect a cloud. The app does not encrypt the file, so it relies on your Mac login and FileVault.
 - Fonts, KaTeX styles, and highlighting files ship with the app instead of loading from a CDN.
 
@@ -300,6 +322,14 @@ src/
       judge.ts       could this command be destructive?
       run.ts         run a command in the sandbox
       restore.ts     copies of files, for undo
+    web/             search the web and read pages
+      tools.ts       one answer's searches and pages, and how much it may read
+      search.ts      DuckDuckGo
+      addresses.ts   which pages may be opened
+      download.ts    get a page, but not from a private network
+      read-page.ts, read-html.ts  the text of a page
+      excerpt.ts     the parts that fit the question
+      clean.ts       take away what the model would misread
     passages.ts      cut texts into passages, pick words to search for
     extract.ts       text out of PDFs, Word documents, and text files
     read-file.ts     run extract.ts in its own thread
@@ -387,7 +417,7 @@ Last, a check only Kevin can do: speak 10 sentences with technical words such as
 
 ## Licenses
 
-Qwen3.5-4B, `parakeet-mlx`, and `streamdown` are Apache 2.0. Electron, `mlx-lm`, `assistant-ui`, `three`, and Beautiful UI are MIT, and Beautiful UI's notice must stay with its copied files. Parakeet's weights are CC-BY-4.0, so credit NVIDIA if you share the app.
+Qwen3.5-4B, `parakeet-mlx`, and `streamdown` are Apache 2.0. Electron, `mlx-lm`, `assistant-ui`, `three`, `defuddle`, `minisearch`, and Beautiful UI are MIT, and Beautiful UI's notice must stay with its copied files. Parakeet's weights are CC-BY-4.0, so credit NVIDIA if you share the app.
 
 ## Sources
 

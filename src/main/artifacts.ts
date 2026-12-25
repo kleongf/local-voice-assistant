@@ -66,9 +66,7 @@ export class Artifacts {
 
   /** Make a file in a chat, or replace all of it. */
   async write(chatId: string, name: string, content: string): Promise<ArtifactRow> {
-    if (Buffer.byteLength(content) > MAX_ARTIFACT_BYTES) {
-      throw new ArtifactError("The file is too large. The limit is 1 MB.");
-    }
+    checkSize(content);
     const row =
       this.store.findArtifact(chatId, cleanName(name)) ??
       this.store.addArtifact(randomUUID(), chatId, cleanName(name));
@@ -80,6 +78,20 @@ export class Artifacts {
     this.events.onChange();
     void this.sync();
     return row;
+  }
+
+  /** Is there a file of this name in the chat? */
+  async has(chatId: string, name: string): Promise<boolean> {
+    const row = this.store.findArtifact(chatId, cleanName(name));
+    return row !== null && (await this.read(row.id)) !== null;
+  }
+
+  /** Put a text where commands can use it, without making it an artifact. */
+  async place(folder: string, name: string, content: string): Promise<string> {
+    checkSize(content);
+    await mkdir(folder, { recursive: true });
+    await writePlainFile(join(folder, cleanName(name)), content);
+    return cleanName(name);
   }
 
   async readByName(chatId: string, name: string): Promise<{ row: ArtifactRow; content: string }> {
@@ -125,9 +137,7 @@ export class Artifacts {
       if (!artifact) continue;
       const path = join(folder, row.name);
       if ((await readPlainFile(path)) === artifact.content) continue;
-      // A command may have put a link there, which must not be written through.
-      await rm(path, { recursive: true, force: true });
-      await writeFile(path, artifact.content, { flag: "wx" });
+      await writePlainFile(path, artifact.content);
     }
   }
 
@@ -210,6 +220,18 @@ async function readPlainFile(path: string): Promise<string | null> {
   if (!info?.isFile() || info.nlink > 1 || info.size > MAX_ARTIFACT_BYTES) return null;
   const bytes = await readFile(path);
   return bytes.includes(0) ? null : bytes.toString("utf8");
+}
+
+/** A command may have put a link there, which must not be written through. */
+async function writePlainFile(path: string, content: string): Promise<void> {
+  await rm(path, { recursive: true, force: true });
+  await writeFile(path, content, { flag: "wx" });
+}
+
+function checkSize(content: string): void {
+  if (Buffer.byteLength(content) > MAX_ARTIFACT_BYTES) {
+    throw new ArtifactError("The file is too large. The limit is 1 MB.");
+  }
 }
 
 /** Keep a name from the model inside its folder and usable in Finder. */

@@ -1,6 +1,6 @@
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import clsx from "clsx";
-import { ArrowUp, Globe, Lightbulb, type LucideIcon, Paperclip, Square } from "lucide-react";
+import { ArrowUp, FilePlus, Globe, Lightbulb, Paperclip, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useSettings } from "../settings";
@@ -12,6 +12,8 @@ import {
   saveDraft,
   setThinking,
   setWeb,
+  toggleMakeFile,
+  useProject,
   useStore,
 } from "../store";
 import { press, registerTextBox, useVoice } from "../voice";
@@ -98,6 +100,7 @@ export default function Composer({ pane }: { pane: number }) {
             <Paperclip size={15} />
           </FilePicker>
           <ThinkingToggle />
+          <MakeFileToggle />
           <WebToggle />
           <span className="flex-1" />
           <ContextMeter />
@@ -214,12 +217,29 @@ function ThinkingToggle() {
   const thinking = useStore((state) => state.thinking);
   return (
     <Toggle
-      label="Think first"
-      Icon={Lightbulb}
       on={thinking}
-      onChange={setThinking}
+      onClick={() => setThinking(!thinking)}
       title="Work through the problem before answering. This is slower, and better for hard questions."
-    />
+    >
+      <Lightbulb size={14} />
+      Think first
+    </Toggle>
+  );
+}
+
+function MakeFileToggle() {
+  const on = useStore(({ makeFile, chatId }) => makeFile[chatId ?? ""] ?? false);
+  // There, the model makes files in the project itself.
+  if (useProject()) return null;
+  return (
+    <Toggle
+      on={on}
+      onClick={toggleMakeFile}
+      title="Save the next answer as a file, such as a document or a web page. Changing a file later works without this."
+    >
+      <FilePlus size={14} />
+      Make a file
+    </Toggle>
   );
 }
 
@@ -227,38 +247,36 @@ function WebToggle() {
   const web = useStore((state) => state.web);
   return (
     <Toggle
-      label="Web"
-      Icon={Globe}
       on={web}
-      onChange={setWeb}
+      onClick={() => setWeb(!web)}
       title="Lets the model search with DuckDuckGo and read web pages when it needs to. The words it searches for leave your Mac, and the chat shows them."
-    />
+    >
+      <Globe size={14} />
+      Web
+    </Toggle>
   );
 }
 
 interface ToggleProps {
-  label: string;
-  Icon: LucideIcon;
   on: boolean;
-  onChange: (on: boolean) => void;
   title: string;
+  onClick: () => void;
+  children: ReactNode;
 }
 
-/** A way of answering that can be on or off. */
-function Toggle({ label, Icon, on, onChange, title }: ToggleProps) {
+function Toggle({ on, title, onClick, children }: ToggleProps) {
   return (
     <button
       type="button"
       aria-pressed={on}
       title={title}
-      onClick={() => onChange(!on)}
+      onClick={onClick}
       className={clsx(
         "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium transition-colors duration-150",
         on ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
       )}
     >
-      <Icon size={14} />
-      {label}
+      {children}
     </button>
   );
 }

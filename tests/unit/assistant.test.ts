@@ -19,7 +19,7 @@ import { Projects } from "../../src/main/project/projects";
 import { ChatStore } from "../../src/main/db";
 import type { AnswerEvents, PromptMessage } from "../../src/main/llm";
 import * as llm from "../../src/main/llm";
-import type { ToolCall } from "../../src/main/tools";
+import { MAKE_FILE, type ToolCall } from "../../src/main/tools";
 import { startPretendWeb } from "../fakes/web";
 
 /** One request to the pretend model, answered by the test. */
@@ -40,7 +40,8 @@ let calls: Call[];
 let web: Awaited<ReturnType<typeof startPretendWeb>>;
 let shown: Message[];
 
-const quick = { thinking: false, web: true };
+const quick = { thinking: false, makeFile: false, web: true };
+const file = { ...quick, makeFile: true };
 const say = (text: string, workspaceId: string | null = null, fileIds: string[] = []) => ({
   text,
   workspaceId,
@@ -196,7 +197,7 @@ describe("Assistant", () => {
   });
 
   test("files are made, changed, and remembered as the model wrote them", async () => {
-    const { chat } = assistant.send(null, say("make a list"), quick);
+    const { chat } = assistant.send(null, say("make a list"), file);
     const first = await call(0);
     first.say("I will make it.\n");
     const write = { name: "list.md", content: "- milk\n- $5 bread" };
@@ -235,6 +236,45 @@ describe("Assistant", () => {
     // The same start as before, so the model server need not read it again.
     expect(later.prompt.slice(0, third.prompt.length)).toEqual(third.prompt);
     expect(later.prompt.at(-2)).toEqual({ role: "assistant", content: "Done." });
+  });
+
+  test("without the switch, a new file stays in the chat, and an old one can change", async () => {
+    const write = (name: string, content: string): ToolCall[] => [
+      { id: "a", name: "write_file", arguments: JSON.stringify({ name, content }) },
+    ];
+    const { chat } = assistant.send(null, say("reverse a string"), quick);
+    const first = await call(0);
+    expect(first.prompt.at(-1)!.content).toBe("reverse a string");
+    first.finish(false, write("reverse.py", "print(1)"));
+    expect((await call(1)).prompt.at(-1)!.content).toContain("“Make a file” is off");
+    calls[1]!.finish();
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    expect(last(chat.id).steps).toMatchObject([{ failed: false, artifactId: null }]);
+    expect(store.listArtifacts(chat.id)).toEqual([]);
+    const placed = join(folder, "chats", chat.id, "reverse.py");
+    expect(readFileSync(placed, "utf8")).toBe("print(1)");
+
+    // With the switch on, answering again makes the file.
+    assistant.answerAgain(chat.id, file);
+    const again = await call(2);
+    expect(again.prompt.at(-1)!.content).toBe(`${MAKE_FILE}\n\nreverse a string`);
+    again.fail(new Error("Oh no"));
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("error"));
+    // From then on, the question keeps it.
+    assistant.answerAgain(chat.id, quick);
+    const kept = await call(3);
+    expect(kept.prompt).toEqual(again.prompt);
+    kept.finish(false, write("reverse.py", "print(2)"));
+    (await call(4)).finish();
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    expect(store.listArtifacts(chat.id)).toHaveLength(1);
+
+    assistant.send(chat.id, say("print 3 instead"), quick);
+    const change = await call(5);
+    expect(change.prompt.at(-1)!.content).toBe("print 3 instead");
+    change.finish(false, write("reverse.py", "print(3)"));
+    expect((await call(6)).prompt.at(-1)!.content).toContain("Saved reverse.py");
+    expect((await artifacts.readByName(chat.id, "reverse.py")).content).toBe("print(3)");
   });
 
   test("a model that never stops using tools is stopped", async () => {
@@ -556,7 +596,7 @@ describe("The terminal of an ordinary chat", () => {
     });
 
   test("asks, runs in the chat's own folder, and shares its files", async () => {
-    const { chat } = assistant.send(null, say("make and count"), quick);
+    const { chat } = assistant.send(null, say("make and count"), file);
     const given = { name: "a.txt", content: "one\n" };
     (await call(0)).finish(false, [
       { id: "w", name: "write_file", arguments: JSON.stringify(given) },
@@ -866,7 +906,7 @@ describe("Assistant on the web", () => {
 
   test("sends nothing while the web is off", async () => {
     const before = web.requests.length;
-    assistant.send(null, say("tides?"), { thinking: false, web: false });
+    assistant.send(null, say("tides?"), { ...quick, web: false });
     const first = await call(0);
     expect(first.prompt.at(-1)!.content).toMatch(/^\[Web access is off.*\n\ntides\?$/s);
     first.finish(false, ask("web_search", { query: "tides" }));

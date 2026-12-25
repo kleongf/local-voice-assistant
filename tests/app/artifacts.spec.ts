@@ -2,6 +2,7 @@ import { expect, test } from "./app";
 
 test("a file is made, shown beside the chat, and updated where it is open", async ({ app }) => {
   await app.open();
+  await app.makeFile.click();
   await app.send("make notes");
   await expect(app.page.getByText(/Writing a file: about \d+ words/)).toBeVisible();
   const card = app.page.getByRole("button", { name: /^notes\.md Saved/ });
@@ -28,6 +29,8 @@ test("a file is made, shown beside the chat, and updated where it is open", asyn
   const page = await opened;
   await expect(page.getByText("Pack the tent")).toBeVisible();
   await expect(page).toHaveTitle("notes.md");
+  // Changing it works without the switch, which has turned itself off.
+  await expect(app.makeFile).toHaveAttribute("aria-pressed", "false");
   await app.send("change notes");
   await expect(page.getByText("Pack the canoe")).toBeVisible();
   await expect(shown().getByText("Pack the canoe")).toBeVisible();
@@ -52,6 +55,7 @@ test("a web page works, but cannot reach the internet or the app", async ({ app 
   app.page.on("request", (request) => {
     if (!/^(app|blob|data|http:\/\/127\.0\.0\.1)/.test(request.url())) outside.push(request.url());
   });
+  await app.makeFile.click();
   await app.send("make a page");
   const page = app.page
     .frameLocator('iframe[title="counter.html"]')
@@ -67,9 +71,33 @@ test("a web page works, but cannot reach the internet or the app", async ({ app 
 
 test("stopping while a file is being written makes no file", async ({ app }) => {
   await app.open();
+  await app.makeFile.click();
   await app.send("make notes slowly");
   await expect(app.page.getByText(/Writing a file/)).toBeVisible();
   await app.page.getByRole("button", { name: "Stop answering" }).click();
   await expect(app.page.getByText("You stopped this answer.")).toBeVisible();
   await expect(app.page.getByRole("button", { name: /notes\.md/ })).toHaveCount(0);
+});
+
+test("without the switch, what the model writes stays in the chat", async ({ app }, info) => {
+  await app.open();
+  await app.send("make a page");
+  const code = app.page.getByText(/<!doctype html><button/);
+  await expect(code).toBeVisible();
+  await expect(app.page.getByRole("button", { name: /counter\.html/ })).toHaveCount(0);
+  await expect(app.page.locator("iframe")).toHaveCount(0);
+  await app.send("make notes");
+  await expect(app.answers.last().getByRole("heading", { name: "Trip notes" })).toBeVisible();
+  await app.page.screenshot({ path: info.outputPath("in-the-chat.png") });
+
+  // Each chat has its own switch.
+  await app.page.keyboard.press("Shift+Meta+f");
+  await expect(app.makeFile).toHaveAttribute("aria-pressed", "true");
+  await app.page.screenshot({ path: info.outputPath("switch.png") });
+  await app.page.getByRole("button", { name: "New chat", exact: true }).click();
+  await expect(app.makeFile).toHaveAttribute("aria-pressed", "false");
+  await app.chat("Pretend title").click();
+  await expect(app.makeFile).toHaveAttribute("aria-pressed", "true");
+  await app.page.getByRole("button", { name: "Answer again" }).click();
+  await expect(app.page.getByRole("button", { name: /^notes\.md Saved/ })).toBeVisible();
 });
