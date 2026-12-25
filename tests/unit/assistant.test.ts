@@ -282,6 +282,18 @@ describe("Assistant", () => {
     expect((await artifacts.readByName(chat.id, "reverse.py")).content).toBe("print(3)");
   });
 
+  test("the model is told which tool makes an artifact, and what to do about a PDF", async () => {
+    // It once said that it had no tool for "Create a summary PDF and save it as an artifact".
+    assistant.send(null, say("Save a summary PDF as an artifact"), file);
+    await call(0);
+    const { tools } = vi.mocked(llm.streamAnswer).mock.calls[0]![2];
+    const { description } = (tools as { function: { name: string; description: string } }[])
+      .map((tool) => tool.function)
+      .find(({ name }) => name === "write_file")!;
+    expect(description).toMatch(/^Make an artifact: .* link/);
+    expect(description).toMatch(/PDF or Word file, so make a \.md file instead/);
+  });
+
   test("a command that only writes a file counts as write_file", () => {
     const run = (command: string): ToolCall => ({
       id: "a",

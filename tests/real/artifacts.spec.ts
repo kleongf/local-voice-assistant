@@ -69,6 +69,19 @@ test("a script is saved when a file is asked for", async () => {
   expect((await file()).name).toMatch(/\.py$/);
 });
 
+test("a PDF or an artifact is made as a document, not refused", async () => {
+  for (const question of [
+    "Create a summary PDF of how rainbows form and save it as an artifact.",
+    "Make an artifact with a public URL that explains how tides work.",
+  ]) {
+    await newChat();
+    await app.makeFile.click();
+    await ask(question);
+    expect(await cards().count()).toBeGreaterThan(0);
+    expect((await file()).name).toMatch(/\.(md|html)$/);
+  }
+});
+
 test("a web page is made", async () => {
   await newChat();
   await app.makeFile.click();

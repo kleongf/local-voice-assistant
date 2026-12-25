@@ -1,3 +1,7 @@
+import { writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { expect, test } from "./app";
 
 test("a file is made, shown beside the chat, and updated where it is open", async ({ app }) => {
@@ -102,4 +106,43 @@ test("without the switch, what the model writes stays in the chat", async ({ app
   await expect(app.makeFile).toHaveAttribute("aria-pressed", "true");
   await app.page.getByRole("button", { name: "Answer again" }).click();
   await expect(app.page.getByRole("button", { name: /^notes\.md Saved/ })).toBeVisible();
+});
+
+test("a file gets a public link, which follows changes", async ({ app }) => {
+  // A pretend cloud, which keeps what the app uploads.
+  const uploads: { path: string; key: string; name: string; content: string }[] = [];
+  const cloud = createServer((request, response) => {
+    let body = "";
+    request.on("data", (part: Buffer) => (body += part.toString()));
+    request.on("end", () => {
+      const { name, content } = JSON.parse(body) as { name: string; content: string };
+      uploads.push({ path: request.url!, key: request.headers.authorization!, name, content });
+      response.writeHead(204).end();
+    });
+  });
+  await new Promise<void>((resolve) => cloud.listen(0, "127.0.0.1", resolve));
+  try {
+    const url = `http://127.0.0.1:${(cloud.address() as AddressInfo).port}`;
+    await writeFile(join(app.dataFolder, "cloud.json"), JSON.stringify({ url, token: "secret" }));
+    await app.open();
+    await app.makeFile.click();
+    await app.send("make notes");
+    await expect(
+      app.page.getByRole("button", { name: /^notes\.md Saved · Public link/ }),
+    ).toBeVisible();
+    const shown = app.page.frameLocator('iframe[title="notes.md"]');
+    await expect(shown.getByRole("heading", { name: "Trip notes" })).toBeVisible();
+    expect(uploads).toMatchObject([{ key: "Bearer secret", name: "notes.md" }]);
+    await app.page.getByRole("button", { name: "Copy public link" }).click();
+    await expect
+      .poll(() => app.electron.evaluate(({ clipboard }) => clipboard.readText()))
+      .toBe(url + uploads[0]!.path);
+
+    await app.send("change notes");
+    await expect.poll(() => uploads.at(-1)!.content).toContain("Pack the canoe");
+    expect(uploads.at(-1)!.path).toBe(uploads[0]!.path);
+  } finally {
+    cloud.closeAllConnections();
+    cloud.close();
+  }
 });
