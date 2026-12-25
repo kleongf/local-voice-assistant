@@ -19,6 +19,7 @@ interface Call {
   say: (content: string) => void;
   finish: (cutOff?: boolean, calls?: ToolCall[]) => void;
   use: (read: number, written: number) => void;
+  read: (done: number, total: number) => void;
   fail: (error: Error) => void;
 }
 
@@ -40,7 +41,7 @@ beforeEach(() => {
   calls = [];
   shown = [];
   vi.spyOn(llm, "streamAnswer").mockImplementation(
-    (_server, prompt, { signal }, { onDelta, onUsage }: AnswerEvents) =>
+    (_server, prompt, { signal }, { onDelta, onUsage, onReading }: AnswerEvents) =>
       new Promise((resolve, reject) => {
         signal.addEventListener("abort", () => reject(signal.reason as Error));
         calls.push({
@@ -48,6 +49,7 @@ beforeEach(() => {
           say: (content) => onDelta({ content, thinking: "" }),
           finish: (cutOff = false, calls = []) => resolve({ cutOff, calls }),
           use: (read, written) => onUsage?.({ read, written }),
+          read: (done, total) => onReading?.(done, total),
           fail: reject,
         });
       }),
@@ -367,6 +369,48 @@ describe("Assistant", () => {
       assistant.send(id, say("q2"), quick);
       expect(texts(await call(1))).toEqual(["q0", "a0", "q1", "a1", "q2"]);
       expect(store.getSummary(id)).toBeNull();
+    });
+
+    test("a new message waits while its own, shorter chat is being read", async () => {
+      const id = chatWith(2000, 1000);
+      const other = store.createChat("Other").id;
+      const compactAndRead = async (index: number) => {
+        assistant.compact(id);
+        (await call(index)).say("- Ada");
+        calls[index]!.finish();
+        return call(index + 1);
+      };
+      const reading = await compactAndRead(0);
+      assistant.send(id, say("q2"), quick);
+      reading.read(500, 1000);
+      expect(shown.at(-1)).toMatchObject({ chatId: id, status: "waiting", reading: 0.5 });
+      expect(calls).toHaveLength(2);
+      reading.finish();
+      const answer = await call(2);
+      expect(texts(answer)).toEqual(["q1", "a1", "q2"]);
+      answer.say(long("a2", 2000));
+      answer.finish();
+      await vi.waitFor(() => expect(last(id).status).toBe("done"));
+      expect(last(id).reading).toBeUndefined();
+
+      // Nothing here helps another chat, and stopping does not wait either.
+      await compactAndRead(3);
+      assistant.send(other, say("hello"), quick);
+      expect(texts(await call(5))).toEqual(["he"]);
+      assistant.stop(other);
+      await vi.waitFor(() => expect(last(other).status).toBe("stopped"));
+    });
+
+    test("can be stopped while it waits for its chat to be read", async () => {
+      const id = chatWith(2000, 1000);
+      assistant.compact(id);
+      (await call(0)).say("- Ada");
+      calls[0]!.finish();
+      await call(1);
+      assistant.send(id, say("q2"), quick);
+      assistant.stop(id);
+      await vi.waitFor(() => expect(last(id).status).toBe("stopped"));
+      expect(calls).toHaveLength(2);
     });
 
     test("says so when even the summary misses the start", async () => {
