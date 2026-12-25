@@ -16,6 +16,8 @@ const SAFE: Verdict = { tag: "safe", reason: "" };
 const unknown = (reason: string): Verdict => ({ tag: "unknown", reason });
 const destructive = (reason: string): Verdict => ({ tag: "destructive", reason });
 
+const MODEL_SAYS = destructive("The model marked it as destructive.");
+
 type Rule = (args: string[]) => boolean;
 
 const always: Rule = () => true;
@@ -253,12 +255,12 @@ export function judgeCommand(command: string, folder: string, modelSays: boolean
   // Our own reasons are plainer, so they go first.
   if (own.tag === "destructive") return own;
   if (known) return known;
-  if (own.tag !== "safe") return own;
+  if (own.tag !== "safe") return modelSays ? MODEL_SAYS : own;
   // A test script is run as it is, but not if it plainly deletes something.
   for (const script of packageScripts(command, folder)) {
     const inside = judgeLine(script);
     const problem = inside.tag === "destructive" ? inside : knownProblem(script, folder);
     if (problem) return destructive(`It runs “${script}”. ${problem.reason}`);
   }
-  return modelSays ? destructive("The model marked it as destructive.") : SAFE;
+  return modelSays ? MODEL_SAYS : SAFE;
 }

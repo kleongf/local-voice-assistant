@@ -537,11 +537,11 @@ describe("Assistant in a project", () => {
   afterEach(() => rmSync(project, { recursive: true }));
 
   const text = () => readFileSync(join(project, "a.txt"), "utf8");
-  const use = (name: string, given: object): ToolCall[] => [
+  const ask = (name: string, given: object): ToolCall[] => [
     { id: "x", name, arguments: JSON.stringify(given) },
   ];
-  const read = use("read_file", { path: "a.txt" });
-  const edit = use("edit_file", { path: "a.txt", old_text: "one", new_text: "two" });
+  const read = ask("read_file", { path: "a.txt" });
+  const edit = ask("edit_file", { path: "a.txt", old_text: "one", new_text: "two" });
   const start = (mode: WorkMode, auto: boolean) =>
     assistant.send(null, { ...say("change it", workspaceId), work: { mode, auto } }, quick).chat.id;
 
@@ -563,8 +563,8 @@ describe("Assistant in a project", () => {
 
     const other = assistant.send(null, say("hello"), quick).chat.id;
     const between = await call(2);
-    assistant.decide(id, "another step", true);
-    assistant.decide(id, stepId, true);
+    assistant.decide(id, "another step", "once");
+    assistant.decide(id, stepId, "once");
     between.finish();
     await vi.waitFor(() => expect(last(other).status).toBe("done"));
     const after = await call(3);
@@ -609,7 +609,7 @@ describe("Assistant in a project", () => {
     const stepId = await asking(id);
     assistant.stop(id);
     await vi.waitFor(() => expect(last(id).status).toBe("stopped"));
-    assistant.decide(id, stepId, true);
+    assistant.decide(id, stepId, "once");
     expect(last(id).steps.at(-1)).toMatchObject({ failed: true, project: { state: "stopped" } });
     expect(assistant.listChats()).toMatchObject([{ asking: false, busy: false }]);
     expect(text()).toBe("one\n");
@@ -621,13 +621,52 @@ describe("Assistant in a project", () => {
     (await call(1)).finish(false, edit);
     const third = await call(2);
     expect(text()).toBe("two\n");
-    third.finish(false, use("run_command", { command: "rm a.txt", destructive: false }));
-    assistant.decide(id, await asking(id), false);
+    third.finish(false, ask("run_command", { command: "rm a.txt", destructive: false }));
+    assistant.decide(id, await asking(id), "no");
     expect((await call(3)).prompt.at(-1)!.content).toContain("did not allow this");
     expect(last(id).steps.at(-1)!.project).toMatchObject({
       state: "declined",
       command: { danger: "destructive" },
     });
+  });
+
+  test("a command can be allowed from now on, but not a destructive one", async () => {
+    const run = (command: string) => ask("run_command", { command, destructive: false });
+    const first = start("build", true);
+    (await call(0)).finish(false, run("node report.js"));
+    const stepId = await asking(first);
+    expect(last(first).steps[0]!.project!.canAlways).toBe(true);
+    assistant.decide(first, stepId, "always");
+    expect(store.getWorkspace(workspaceId)!.allowed).toEqual(["node report.js"]);
+
+    // Also when every change and command would be asked about.
+    assistant.setWork(first, { mode: "build", auto: false });
+    (await call(1)).finish(false, run("node report.js"));
+    (await call(2)).finish(false, run("node report.js; rm a.txt"));
+    const other = await asking(first);
+    expect(last(first).steps.map(({ project }) => project!.state)).toEqual([
+      "done",
+      "done",
+      "asking",
+    ]);
+    expect(last(first).steps[2]!.project!.canAlways).toBeUndefined();
+    assistant.decide(first, other, "always");
+    await call(3);
+    expect(store.getWorkspace(workspaceId)!.allowed).toEqual(["node report.js"]);
+
+    calls[3]!.finish(false, ask("run_command", { command: "node report.js", destructive: true }));
+    await asking(first);
+    assistant.stop(first);
+    assistant.forgetCommand(workspaceId, "node report.js");
+    expect(store.getWorkspace(workspaceId)!.allowed).toEqual([]);
+  });
+
+  test("another project folder starts with nothing allowed", () => {
+    store.setAllowed(workspaceId, ["npm start"]);
+    store.setFolder(workspaceId, project);
+    expect(store.getWorkspace(workspaceId)!.allowed).toEqual(["npm start"]);
+    store.setFolder(workspaceId, tmpdir());
+    expect(store.getWorkspace(workspaceId)!.allowed).toEqual([]);
   });
 
   test("Debug does not change files before a command has run", async () => {
@@ -647,7 +686,7 @@ describe("Assistant in a project", () => {
     const long = start("build", true);
     for (let index = 0; index < 15; index++) {
       const { finish } = await call(from + index);
-      finish(false, use("search_files", { text: String(index) }));
+      finish(false, ask("search_files", { text: String(index) }));
     }
     await vi.waitFor(() => expect(last(long).error).toContain("Continue"));
   });

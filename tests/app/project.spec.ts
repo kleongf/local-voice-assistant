@@ -103,3 +103,23 @@ test("a step that waits when the app closes is never done", async ({ app }) => {
   await expect(app.page.getByRole("radio", { name: "Auto", exact: true })).toBeChecked();
   expect(existsSync(file)).toBe(true);
 });
+
+test("a command can be allowed from now on, and taken back", async ({ app }, info) => {
+  await openProject(app);
+  await app.send("write the report");
+  await expect(app.page.getByText("Not sure if destructive.")).toBeVisible();
+  await app.page.screenshot({ path: info.outputPath("always.png") });
+  await button(app, "Always allow").click();
+  await expect(app.answers.last()).toContainText("I am done.");
+  await app.send("write the report again");
+  await expect(app.answers).toHaveCount(2);
+  await expect(app.answers.last()).toContainText("I am done.");
+
+  await app.page.getByTitle("Open the workspace “New workspace”").click();
+  const list = app.page.getByRole("list", { name: "Commands that run without asking" });
+  await expect(list).toContainText("node report.js");
+  expect(await problems(app)).toEqual([]);
+  await app.page.screenshot({ path: info.outputPath("list.png") });
+  await button(app, "Ask again before node report.js").click();
+  await expect(list).toBeHidden();
+});

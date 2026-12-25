@@ -25,6 +25,7 @@ export const REQUESTS = [
   "stopAnswer",
   "setWork",
   "decideStep",
+  "forgetCommand",
   "undoChanges",
   "getContext",
   "compactChat",

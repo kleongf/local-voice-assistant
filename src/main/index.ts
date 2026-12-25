@@ -412,7 +412,14 @@ function main(): void {
     answerAgain: (id, chosen) => assistant.answerAgain(text(id), options(chosen)),
     stopAnswer: (id) => assistant.stop(text(id)),
     setWork: (id, work) => assistant.setWork(text(id), checkWork(work)),
-    decideStep: (id, stepId, allowed) => assistant.decide(text(id), text(stepId), allowed === true),
+    decideStep: (id, stepId, decision) =>
+      assistant.decide(
+        text(id),
+        text(stepId),
+        decision === "once" || decision === "always" ? decision : "no",
+      ),
+    forgetCommand: (id, command) =>
+      assistant.forgetCommand(text(id), text(command, MAX_MESSAGE_LENGTH)),
     undoChanges: (id) => assistant.undo(text(id)),
     getContext: (id, workspaceId) => ({
       ...contextUse(

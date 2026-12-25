@@ -128,7 +128,7 @@ function Instructions({ workspace: { id, instructions } }: { workspace: Workspac
   );
 }
 
-function Project({ workspace: { id, folder } }: { workspace: Workspace }) {
+function Project({ workspace: { id, folder, allowed } }: { workspace: Workspace }) {
   return (
     <Part
       title="Project folder"
@@ -163,6 +163,32 @@ function Project({ workspace: { id, folder } }: { workspace: Workspace }) {
         <p className="text-[13px] text-ink-3">
           None yet. You approve each change and command, unless you switch a chat to Auto.
         </p>
+      )}
+      {allowed.length > 0 && (
+        <>
+          <h3 className="mt-4 mb-2 text-[12.5px] text-ink-3">Commands that run without asking</h3>
+          <ul
+            aria-label="Commands that run without asking"
+            className="divide-y divide-line rounded-card border border-line"
+          >
+            {allowed.map((command) => (
+              <li key={command} className="flex min-h-11 items-center gap-2.5 px-3 py-2">
+                <span className="min-w-0 flex-1 font-mono text-[12px] [overflow-wrap:anywhere]">
+                  {command}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Ask again before ${command}`}
+                  title="Ask again"
+                  onClick={() => void window.assistant.forgetCommand(id, command).catch(showError)}
+                  className="flex size-6 shrink-0 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover-2 hover:text-ink"
+                >
+                  <X size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </Part>
   );

@@ -5,6 +5,7 @@ import type {
   AssistantApi,
   Chat,
   ContextUse,
+  Decision,
   FileInfo,
   Message,
   Work,
@@ -287,9 +288,9 @@ export async function buildPlan(): Promise<void> {
   await sendMessage("Build this plan.");
 }
 
-export async function decideStep(stepId: string, allowed: boolean): Promise<void> {
+export async function decideStep(stepId: string, decision: Decision): Promise<void> {
   const { chatId } = get();
-  if (chatId) await api.decideStep(chatId, stepId, allowed).catch(showError);
+  if (chatId) await api.decideStep(chatId, stepId, decision).catch(showError);
 }
 
 export async function undoChanges(messageId: string): Promise<void> {

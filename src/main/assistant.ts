@@ -2,6 +2,7 @@ import type {
   AnswerOptions,
   Chat,
   ChatWithMessages,
+  Decision,
   FileUse,
   Message,
   NewMessage,
@@ -50,7 +51,7 @@ interface Job {
   /** Set once the answer has been started. True if it was the chat's first. */
   answering?: Promise<boolean>;
   /** Waiting for the user to allow something. Other chats can go on. */
-  asking?: { stepId: string; decide: (allowed: boolean) => void };
+  asking?: { step: ToolStep; decide: (allowed: boolean) => void };
   /** Lets the next job have the model. */
   giveTurn?: () => void;
   /** Lets this one go on. */
@@ -157,9 +158,26 @@ export class Assistant {
   }
 
   /** The user allows a step that is asking, or does not. */
-  decide(chatId: string, stepId: string, allowed: boolean): void {
+  decide(chatId: string, stepId: string, decision: Decision): void {
     const asking = this.jobs.find((job) => job.chatId === chatId)?.asking;
-    if (asking?.stepId === stepId) asking.decide(allowed);
+    if (asking?.step.id !== stepId) return;
+    const { command, canAlways } = asking.step.project!;
+    const id = this.store.getChat(chatId)?.workspaceId;
+    const workspace = id && this.store.getWorkspace(id);
+    if (decision === "always" && command && canAlways && workspace) {
+      this.store.setAllowed(workspace.id, [...new Set([...workspace.allowed, command.command])]);
+      this.workspacesChanged();
+    }
+    asking.decide(decision !== "no");
+  }
+
+  forgetCommand(workspaceId: string, command: string): void {
+    const allowed = this.store.getWorkspace(workspaceId)?.allowed ?? [];
+    this.store.setAllowed(
+      workspaceId,
+      allowed.filter((one) => one !== command),
+    );
+    this.workspacesChanged();
   }
 
   /** Put the files back that an answer changed. */
@@ -232,7 +250,7 @@ export class Assistant {
     let stopped = () => {};
     const decided = new Promise<boolean>((resolve, reject) => {
       stopped = () => reject(signal.reason as Error);
-      job.asking = { stepId: step.id, decide: resolve };
+      job.asking = { step, decide: resolve };
     });
     signal.addEventListener("abort", stopped);
     this.chatsChanged();
@@ -525,6 +543,14 @@ export class Assistant {
       reproduced ?? false,
       {
         isAuto: () => store.getChat(chatId)?.work.auto ?? false,
+        isAllowed: (command) => {
+          const id = store.getChat(chatId)?.workspaceId;
+          const workspace = id && store.getWorkspace(id);
+          // The chat may have been moved to another project in the meantime.
+          return workspace
+            ? workspace.folder === folder && workspace.allowed.includes(command)
+            : false;
+        },
         ask: (step) => this.ask(job, step),
         show: () => {
           if (Date.now() - lastShown < SHOW_EVERY_MS) return;

@@ -35,6 +35,9 @@ PROJECT_CALLS = {
         ("run_command", {"command": "ls", "destructive": False}),
         ("run_command", {"command": "rm hello.txt", "destructive": True}),
     ],
+    "write the report": [
+        ("run_command", {"command": "node report.js", "destructive": False}),
+    ],
     "just change it": [
         ("edit_file", {"path": "hello.txt", "old_text": "Helo", "new_text": "Hello"}),
     ],
