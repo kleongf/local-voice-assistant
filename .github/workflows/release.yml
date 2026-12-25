@@ -41,6 +41,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      # Commands in the sandbox cannot see the home folder, which would hold this
+      # checkout and the sandbox's own program.
+      - run: mkdir /tmp/home && echo HOME=/tmp/home >> "$GITHUB_ENV"
       - run: npm test
       # Opening windows is slow on a shared machine, so a test may try twice.
       - run: xvfb-run -a npm run test:app -- --retries 2 --trace off
