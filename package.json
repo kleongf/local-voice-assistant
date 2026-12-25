@@ -23,6 +23,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:app": "electron-vite build && npm run build:viewer && playwright test",
+    "test:packaged": "playwright test --config playwright.packaged.config.ts",
     "test:trial": "vitest run --config vitest.trial.config.ts",
     "test:real": "playwright test --config playwright.real.config.ts",
     "test:python": "uv run --directory python pytest -q"

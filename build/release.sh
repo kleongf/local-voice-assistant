@@ -30,6 +30,9 @@ rm -f dist/*.zip
 ditto -c -k --keepParent "$app" "$zip"
 echo "Built $zip"
 
+# On GitHub's Mac, a version is only published if it can replace the one before.
+if [ -n "${CI:-}" ]; then npm run test:packaged -- --trace off; fi
+
 if [ "$publish" = --publish ]; then
   gh release create "v$version" "$zip" --repo "$repository" --target "$(git rev-parse HEAD)" \
     --title "Version $version" --generate-notes --latest

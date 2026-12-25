@@ -113,6 +113,7 @@ npm run dev
 | `npm test` | Saving, searching, prompts, and the click-or-hold timing |
 | `npm run test:trial` | Whether the real model can do 20 small project jobs, and whether the sandbox holds, on a Mac |
 | `npm run test:app` | The real window with pretend models, using Playwright and axe. It stays hidden, so you can keep working. To watch it, set `ASSISTANT_HIDDEN=0`. |
+| `npm run test:packaged` | Two real updates of the app in `dist`, on a Mac: one that works, and one that is put back |
 | `npm run test:python` | The Python processes with tiny random models |
 | `npm run test:real` | The app with the real models, on a Mac. Set `ASSISTANT_APP` to test a packaged copy. |
 | `uv run --project python python python/check_models.py` | Whether both models fit and run fast enough on this Mac |

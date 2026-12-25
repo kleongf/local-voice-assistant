@@ -7,7 +7,15 @@ on:
     paths-ignore: ["**.md"]
   # Tries out changes to the build itself, without publishing anything.
   pull_request:
-    paths: [.github/workflows/release.yml, build/release.sh, electron-builder.yml]
+    paths:
+      [
+        .github/workflows/release.yml,
+        build/release.sh,
+        electron-builder.yml,
+        src/main/swap.ts,
+        src/main/updates.ts,
+        "tests/packaged/**",
+      ]
   workflow_dispatch:
 
 permissions:
