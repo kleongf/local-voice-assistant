@@ -14,6 +14,12 @@ export const SYSTEM_PROMPT = `You are a helpful assistant running privately on t
  */
 export const HISTORY_TOKENS = 8_000;
 
+/** A chat this full is compacted as soon as its answer is finished. */
+export const COMPACT_FROM = 0.8 * HISTORY_TOKENS;
+
+/** The longest summary the model may write. */
+export const MAX_SUMMARY_TOKENS = 700;
+
 /** How much of the files sent with a message goes in front of it. */
 export const QUESTION_FILE_TOKENS = 3000;
 

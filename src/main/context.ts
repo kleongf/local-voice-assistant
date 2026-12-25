@@ -1,9 +1,17 @@
-import type { FileInfo, FileUse, Workspace } from "@shared/types";
+import type { ContextUse, FileInfo, FileUse, Workspace } from "@shared/types";
 import { fitsWhole } from "@shared/files";
-import { QUESTION_FILE_TOKENS, SEARCH_TOKENS, SYSTEM_PROMPT } from "./config";
+import { planCompacting } from "./compact";
+import {
+  COMPACT_FROM,
+  HISTORY_TOKENS,
+  QUESTION_FILE_TOKENS,
+  SEARCH_TOKENS,
+  SYSTEM_PROMPT,
+} from "./config";
 import type { ChatStore, Passage } from "./db";
-import { estimateTokens } from "./llm";
+import { buildPrompt, type Earlier, estimateTokens, promptTokens } from "./llm";
 import { searchWords } from "./passages";
+import { TOOLS } from "./tools";
 
 const label = (name: string) => name.replace(/[<>"\s]+/g, " ").trim();
 
@@ -40,6 +48,74 @@ export function buildSystemPrompt(store: ChatStore, workspace: Workspace | null)
     );
   }
   return parts.join("\n\n");
+}
+
+/** Everything in a chat's prompt except its messages. */
+export interface Prompted {
+  workspace: Workspace | null;
+  system: string;
+  earlier: Earlier;
+  /** Even the summary misses the oldest messages. */
+  partial: boolean;
+}
+
+export function promptedBy(store: ChatStore, chatId: string): Prompted {
+  const { workspaceId } = store.getChat(chatId)!;
+  const workspace = workspaceId === null ? null : store.getWorkspace(workspaceId);
+  const summary = store.getSummary(chatId);
+  return {
+    workspace,
+    system: buildSystemPrompt(store, workspace),
+    earlier: {
+      fileNames: store.listArtifacts(chatId).map(({ name }) => name),
+      summary: summary?.text,
+    },
+    partial: summary?.partial ?? false,
+  };
+}
+
+/** What fills the model's context, for the window to show. */
+export function contextUse(
+  store: ChatStore,
+  chatId: string | null,
+  workspaceId: string | null,
+): Omit<ContextUse, "compacting"> {
+  const chat = chatId === null ? null : store.getChat(chatId);
+  const prompted = chat
+    ? promptedBy(store, chat.id)
+    : {
+        system: buildSystemPrompt(store, workspaceId ? store.getWorkspace(workspaceId) : null),
+        earlier: {},
+        partial: false,
+      };
+  const history = chat ? store.getHistory(chat.id) : [];
+  const { system, earlier } = prompted;
+  const { messages, kept } = buildPrompt(system, history, HISTORY_TOKENS, earlier);
+  const tools = estimateTokens(JSON.stringify(TOOLS));
+  const used = promptTokens(messages) + tools;
+  const instructions = estimateTokens(SYSTEM_PROMPT) + tools;
+  const workspace = estimateTokens(system) - estimateTokens(SYSTEM_PROMPT);
+  const summary = estimateTokens(messages[0]!.content) - estimateTokens(system);
+  const keptIds = new Set(kept);
+  const files = history
+    .filter((message) => keptIds.has(message))
+    .reduce((sum, { fromFiles }) => sum + fromFiles, 0);
+  const saved = chat && store.getSummary(chat.id);
+  return {
+    used,
+    limit: HISTORY_TOKENS,
+    compactFrom: COMPACT_FROM,
+    parts: [
+      { kind: "instructions", tokens: instructions },
+      { kind: "workspace", tokens: workspace },
+      { kind: "summary", tokens: summary },
+      { kind: "files", tokens: files },
+      { kind: "messages", tokens: used - instructions - workspace - summary - files },
+    ],
+    summary: saved ? saved.text : null,
+    summarizedBefore: saved ? (history[0]?.id ?? null) : null,
+    canCompact: planCompacting(prompted, history) !== null,
+  };
 }
 
 export interface QuestionFiles {

@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import type { Chat, FileInfo, Message, SearchResult, ToolStep, Workspace } from "@shared/types";
+import type {
+  Chat,
+  DayUsage,
+  FileInfo,
+  Message,
+  SearchResult,
+  ToolStep,
+  Workspace,
+} from "@shared/types";
+import { dayOf } from "@shared/days";
 import { estimateTokens, type HistoryMessage } from "./llm";
 import { splitIntoPassages } from "./passages";
 
@@ -120,6 +129,24 @@ const MIGRATIONS = [
     UPDATE artifacts SET deleted = 1 WHERE chat_id = old.id;
   END;
   `,
+  // Summaries of long chats, and what was done each day. The summary stands for
+  // every message up to the position in summary_through.
+  `
+  ALTER TABLE chats ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+  ALTER TABLE chats ADD COLUMN summary_through INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE chats ADD COLUMN summary_partial INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE usage (
+    day TEXT PRIMARY KEY,
+    messages INTEGER NOT NULL DEFAULT 0,
+    read INTEGER NOT NULL DEFAULT 0,
+    written INTEGER NOT NULL DEFAULT 0,
+    speech_seconds REAL NOT NULL DEFAULT 0
+  ) STRICT;
+  INSERT INTO usage (day, messages)
+    SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS day, COUNT(*)
+    FROM messages WHERE role = 'user' GROUP BY day;
+  `,
 ];
 
 export interface ArtifactRow {
@@ -129,6 +156,22 @@ export interface ArtifactRow {
   uploadedVersion: string | null;
   /** Its chat is gone, and its file and public copy have to go too. */
   deleted: boolean;
+}
+
+/** What the model gets in place of a chat's older messages. */
+export interface Summary {
+  text: string;
+  /** The position of the last message it stands for. */
+  through: number;
+  /** The model did not get to see the oldest messages when writing it. */
+  partial: boolean;
+}
+
+export interface SavedMessage extends HistoryMessage {
+  id: string;
+  position: number;
+  /** About how many tokens of its content are from files. */
+  fromFiles: number;
 }
 
 /** A piece of a file's text. */
@@ -429,17 +472,74 @@ export class ChatStore {
     return toMessage(row as Row, (files as Row[]).map(toFile));
   }
 
-  /** What the model gets to see of a chat: each message, after its files. */
-  getHistory(chatId: string): (HistoryMessage & { id: string })[] {
+  getSummary(chatId: string): Summary | null {
+    const row = this.db
+      .prepare("SELECT summary, summary_through, summary_partial FROM chats WHERE id = ?")
+      .get(chatId) as Row | undefined;
+    if (!row?.summary) return null;
+    return {
+      text: row.summary as string,
+      through: row.summary_through as number,
+      partial: row.summary_partial === 1,
+    };
+  }
+
+  saveSummary(chatId: string, { text, through, partial }: Summary): void {
+    this.db
+      .prepare(
+        "UPDATE chats SET summary = ?, summary_through = ?, summary_partial = ? WHERE id = ?",
+      )
+      .run(text, through, partial ? 1 : 0, chatId);
+  }
+
+  /** Add to what was done today. */
+  addUsage(done: Partial<Omit<DayUsage, "day">>): void {
+    this.db
+      .prepare(
+        `INSERT INTO usage (day, messages, read, written, speech_seconds) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (day) DO UPDATE SET
+           messages = messages + excluded.messages,
+           read = read + excluded.read,
+           written = written + excluded.written,
+           speech_seconds = speech_seconds + excluded.speech_seconds`,
+      )
+      .run(
+        dayOf(new Date()),
+        done.messages ?? 0,
+        done.read ?? 0,
+        done.written ?? 0,
+        done.speechSeconds ?? 0,
+      );
+  }
+
+  listUsage(): DayUsage[] {
+    return (this.db.prepare("SELECT * FROM usage ORDER BY day").all() as Row[]).map((row) => ({
+      day: row.day as string,
+      messages: row.messages as number,
+      read: row.read as number,
+      written: row.written as number,
+      speechSeconds: row.speech_seconds as number,
+    }));
+  }
+
+  /**
+   * What the model gets to see of a chat: each message, after its files. Those
+   * that the summary stands for are left out.
+   */
+  getHistory(chatId: string): SavedMessage[] {
     const rows = this.db
       .prepare(
-        `SELECT id, role, steps,
+        `SELECT id, position, role, steps, context,
            CASE context WHEN '' THEN content ELSE context || char(10, 10) || content END AS content
-         FROM messages WHERE chat_id = ? ORDER BY position`,
+         FROM messages WHERE chat_id = ?1
+           AND position > (SELECT summary_through FROM chats WHERE id = ?1)
+         ORDER BY position`,
       )
       .all(chatId) as Row[];
-    return rows.map(({ id, role, content, steps }) => ({
+    return rows.map(({ id, position, role, content, steps, context }) => ({
       id: id as string,
+      position: position as number,
+      fromFiles: context ? estimateTokens(context as string) : 0,
       role: role as Message["role"],
       content: content as string,
       steps: JSON.parse(steps as string) as ToolStep[],

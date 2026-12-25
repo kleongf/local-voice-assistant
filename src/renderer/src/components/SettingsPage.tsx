@@ -20,6 +20,7 @@ import { changeSettings, useSettings } from "../settings";
 import { setSettingsOpen } from "../store";
 import PageFrame from "./PageFrame";
 import Part from "./Part";
+import Usage from "./Usage";
 import { Choices, Row, Rows, Toggle } from "./SettingControls";
 
 export default function SettingsPage() {
@@ -38,6 +39,7 @@ export default function SettingsPage() {
       <Appearance />
       <AvatarPart />
       <Writing />
+      <Usage />
       <Shortcuts />
     </PageFrame>
   );

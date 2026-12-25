@@ -5,6 +5,7 @@ import type { Message } from "@shared/types";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Artifacts } from "../../src/main/artifacts";
 import { Assistant } from "../../src/main/assistant";
+import { contextUse } from "../../src/main/context";
 import { ChatStore } from "../../src/main/db";
 import type { AnswerEvents, PromptMessage } from "../../src/main/llm";
 import * as llm from "../../src/main/llm";
@@ -15,6 +16,8 @@ interface Call {
   prompt: PromptMessage[];
   say: (content: string) => void;
   finish: (cutOff?: boolean, calls?: ToolCall[]) => void;
+  use: (read: number, written: number) => void;
+  read: (done: number, total: number) => void;
   fail: (error: Error) => void;
 }
 
@@ -36,13 +39,15 @@ beforeEach(() => {
   calls = [];
   shown = [];
   vi.spyOn(llm, "streamAnswer").mockImplementation(
-    (_server, prompt, { signal }, { onDelta }: AnswerEvents) =>
+    (_server, prompt, { signal }, { onDelta, onUsage, onReading }: AnswerEvents) =>
       new Promise((resolve, reject) => {
         signal.addEventListener("abort", () => reject(signal.reason as Error));
         calls.push({
           prompt,
           say: (content) => onDelta({ content, thinking: "" }),
           finish: (cutOff = false, calls = []) => resolve({ cutOff, calls }),
+          use: (read, written) => onUsage?.({ read, written }),
+          read: (done, total) => onReading?.(done, total),
           fail: reject,
         });
       }),
@@ -57,6 +62,7 @@ beforeEach(() => {
     onMessage: (message) => shown.push(message),
     onChats: () => {},
     onWorkspaces: () => {},
+    onContext: () => {},
     log: () => {},
   });
 });
@@ -261,6 +267,206 @@ describe("Assistant", () => {
       "Is the captain Ada?",
     ]);
     expect(last(chat.id).sources).toEqual([]);
+  });
+
+  describe("a long chat", () => {
+    const SUMMARIZE = /^Summarize this whole conversation/;
+    const isSummary = ({ prompt }: Call) => SUMMARIZE.test(prompt.at(-1)!.content);
+    /** About this many tokens, by the app's own estimate. */
+    const long = (name: string, tokens: number) => name.padEnd(tokens * 3, ".");
+    const texts = ({ prompt }: Call) => prompt.slice(1).map(({ content }) => content.slice(0, 2));
+
+    /** A chat with finished exchanges: q0, a0, q1, a1, and so on. */
+    function chatWith(...sizes: number[]): string {
+      const { id } = store.createChat("Long");
+      sizes.forEach((size, index) => {
+        store.addMessage(id, "user", long(`q${index}`, size / 2), "done");
+        store.addMessage(id, "assistant", long(`a${index}`, size / 2), "done");
+      });
+      return id;
+    }
+
+    test("is summarized once its answer is finished, and then read again", async () => {
+      const id = chatWith(2000, 2000);
+      assistant.send(id, say("q2"), quick);
+      const answer = await call(0);
+      expect(answer.prompt).toHaveLength(6);
+      answer.say(long("a2", 1800));
+      answer.finish();
+      const request = await call(1);
+      expect(isSummary(request)).toBe(true);
+      // The model server still remembers all of this.
+      expect(request.prompt.slice(0, 6)).toEqual(answer.prompt);
+      expect(assistant.compacting).toBe(id);
+      request.say("- <summary>Ada likes boats.</summary>\n");
+      request.finish();
+      const reading = await call(2);
+      expect(assistant.compacting).toBeNull();
+      expect(texts(reading)).toEqual(["q2"]);
+      expect(reading.prompt[0]!.content).toContain("<summary>\n- Ada likes boats.\n</summary>");
+      reading.finish();
+
+      assistant.send(id, say("q3"), quick);
+      const next = await call(3);
+      expect(next.prompt.slice(0, 2)).toEqual(reading.prompt);
+      expect(texts(next)).toEqual(["q2", "a2", "q3"]);
+      expect(last(id).trimmed).toBe(false);
+      expect(store.getMessages(id)).toHaveLength(8);
+    });
+
+    test("is summarized before an answer that would not fit", async () => {
+      const id = chatWith(2000, 2000);
+      assistant.send(id, say(long("q2", 3500)), quick);
+      const request = await call(0);
+      expect(isSummary(request)).toBe(true);
+      expect(texts(request)).toEqual(["q0", "a0", "q1", "a1", "Su"]);
+      expect(shown.at(-1)!.compacting).toBe(true);
+      request.say("- Ada");
+      request.finish();
+      const answer = await call(1);
+      expect(texts(answer)).toEqual(["q1", "a1", "q2"]);
+      expect(answer.prompt[0]!.content).toContain("- Ada");
+      answer.say("a2");
+      answer.finish();
+      await vi.waitFor(() => expect(last(id).status).toBe("done"));
+      expect(last(id)).toMatchObject({ content: "a2", trimmed: false });
+      expect(last(id).compacting).toBeUndefined();
+    });
+
+    test("is cut instead when it cannot be summarized", async () => {
+      const id = chatWith(2000, 2000);
+      assistant.send(id, say(long("q2", 3500)), quick);
+      (await call(0)).fail(new Error("no"));
+      const answer = await call(1);
+      expect(texts(answer).at(-1)).toBe("q2");
+      expect(texts(answer)).not.toContain("q0");
+      expect(last(id).trimmed).toBe(true);
+    });
+
+    test("can be stopped while it is being summarized", async () => {
+      const id = chatWith(2000, 2000);
+      assistant.send(id, say(long("q2", 3500)), quick);
+      await call(0);
+      assistant.stop(id);
+      await vi.waitFor(() => expect(last(id).status).toBe("stopped"));
+      expect(store.getSummary(id)).toBeNull();
+      expect(calls).toHaveLength(1);
+    });
+
+    test("a new message does not wait for a summary in the background", async () => {
+      const id = chatWith(2000, 1000);
+      assistant.compact(id);
+      expect(isSummary(await call(0))).toBe(true);
+      assistant.send(id, say("q2"), quick);
+      expect(texts(await call(1))).toEqual(["q0", "a0", "q1", "a1", "q2"]);
+      expect(store.getSummary(id)).toBeNull();
+    });
+
+    test("a new message waits while its own, shorter chat is being read", async () => {
+      const id = chatWith(2000, 1000);
+      const other = store.createChat("Other").id;
+      const compactAndRead = async (index: number) => {
+        assistant.compact(id);
+        (await call(index)).say("- Ada");
+        calls[index]!.finish();
+        return call(index + 1);
+      };
+      const reading = await compactAndRead(0);
+      assistant.send(id, say("q2"), quick);
+      reading.read(500, 1000);
+      expect(shown.at(-1)).toMatchObject({ chatId: id, status: "waiting", reading: 0.5 });
+      expect(calls).toHaveLength(2);
+      reading.finish();
+      const answer = await call(2);
+      expect(texts(answer)).toEqual(["q1", "a1", "q2"]);
+      answer.say(long("a2", 2000));
+      answer.finish();
+      await vi.waitFor(() => expect(last(id).status).toBe("done"));
+      expect(last(id).reading).toBeUndefined();
+
+      // Nothing here helps another chat, and stopping does not wait either.
+      await compactAndRead(3);
+      assistant.send(other, say("hello"), quick);
+      expect(texts(await call(5))).toEqual(["he"]);
+      assistant.stop(other);
+      await vi.waitFor(() => expect(last(other).status).toBe("stopped"));
+    });
+
+    test("can be stopped while it waits for its chat to be read", async () => {
+      const id = chatWith(2000, 1000);
+      assistant.compact(id);
+      (await call(0)).say("- Ada");
+      calls[0]!.finish();
+      await call(1);
+      assistant.send(id, say("q2"), quick);
+      assistant.stop(id);
+      await vi.waitFor(() => expect(last(id).status).toBe("stopped"));
+      expect(calls).toHaveLength(2);
+    });
+
+    test("says so when even the summary misses the start", async () => {
+      // Older than this feature, so most of it was never summarized.
+      const id = chatWith(3000, 3000, 3000, 3000);
+      assistant.compact(id);
+      const request = await call(0);
+      expect(texts(request)).not.toContain("q0");
+      request.say("- Ada");
+      request.finish();
+      (await call(1)).finish();
+      assistant.send(id, say("q4"), quick);
+      await call(2);
+      expect(last(id).trimmed).toBe(true);
+    });
+
+    test("a short chat is not summarized", async () => {
+      const id = chatWith(200, 200);
+      expect(() => assistant.compact(id)).toThrow("not enough");
+      assistant.send(id, say("q2"), quick);
+      (await call(0)).finish();
+      await vi.waitFor(() => expect(last(id).status).toBe("done"));
+      expect(calls).toHaveLength(1);
+    });
+
+    test("the context view adds up, and follows a summary", () => {
+      const { id: workspaceId } = store.createWorkspace("Boats");
+      const empty = contextUse(store, null, null);
+      store.updateWorkspace(workspaceId, { instructions: "Answer like a pirate." });
+      expect(contextUse(store, null, workspaceId).used).toBeGreaterThan(empty.used);
+      const id = chatWith(2000, 2000);
+      const size = (kind: string) =>
+        contextUse(store, id, null).parts.find((part) => part.kind === kind)!.tokens;
+      store.saveContext(store.getMessages(id)[0]!.id, long("file", 500));
+      const before = contextUse(store, id, null);
+      expect(before.parts.reduce((sum, { tokens }) => sum + tokens, 0)).toBe(before.used);
+      expect(size("files")).toBe(508);
+      expect(size("messages")).toBeGreaterThan(3900);
+      expect(before).toMatchObject({ summary: null, summarizedBefore: null, canCompact: true });
+      store.saveSummary(id, { text: "- Ada", through: 2, partial: false });
+      const after = contextUse(store, id, null);
+      expect(after.used).toBeLessThan(before.used - 2000);
+      expect(size("summary")).toBeGreaterThan(0);
+      expect(size("files")).toBe(0);
+      expect(after).toMatchObject({
+        summary: "- Ada",
+        summarizedBefore: store.getMessages(id)[2]!.id,
+        canCompact: false,
+      });
+    });
+  });
+
+  test("messages and tokens are counted, but not warming up", async () => {
+    void assistant.warmUp();
+    const warming = await call(0);
+    warming.use(500, 1);
+    warming.finish();
+    const { chat } = assistant.send(null, say("one"), quick);
+    const answer = await call(1);
+    answer.use(40, 5);
+    assistant.stop(chat.id);
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("stopped"));
+    assistant.answerAgain(chat.id, quick);
+    (await call(2)).use(2, 3);
+    expect(store.listUsage()).toMatchObject([{ messages: 1, read: 42, written: 8 }]);
   });
 
   test("a long file is searched for each question, within a limit", async () => {

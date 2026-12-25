@@ -71,6 +71,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         elif text.startswith("Write a title of"):
             answer = "**Pretend title.**"
+        elif text.startswith("Summarize this whole conversation"):
+            answer = "- The user is called Ada."
+            pause = 0.3
         elif "show formatting" in text:
             answer = FORMATTED
             pause = 0.002
@@ -101,6 +104,9 @@ class Handler(BaseHTTPRequestHandler):
             self.delta(content=f"{word} ")
             time.sleep(pause)
         self.delta(finish=finish)
+        words = sum(len(m["content"].split()) for m in messages)
+        usage = {"prompt_tokens": words, "completion_tokens": len(answer.split())}
+        self.write(f"data: {json.dumps({'choices': [], 'usage': usage})}")
         self.write("data: [DONE]")
 
 

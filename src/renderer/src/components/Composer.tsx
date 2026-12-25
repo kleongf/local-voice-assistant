@@ -8,6 +8,7 @@ import { useKeys } from "../shortcuts";
 import { attachFiles, detachFile, getDraft, saveDraft, setThinking, useStore } from "../store";
 import { press, registerTextBox, useVoice } from "../voice";
 import { DropArea, FilePicker } from "./FileInput";
+import ContextMeter from "./ContextMeter";
 import FileChip from "./FileChip";
 import MicButton from "./MicButton";
 
@@ -88,6 +89,7 @@ export default function Composer({ pane }: { pane: number }) {
           </FilePicker>
           <ThinkingToggle />
           <span className="flex-1" />
+          <ContextMeter />
           <MicButton />
           <AuiIf condition={(state) => !state.thread.isRunning}>
             <ComposerPrimitive.Send

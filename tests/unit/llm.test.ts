@@ -4,10 +4,12 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   buildPrompt as buildWithSystem,
   cleanTitle,
+  estimateTokens,
   type HistoryMessage,
   readLines,
   streamAnswer,
   titleFromMessage,
+  type TokensUsed,
 } from "../../src/main/llm";
 
 function chat(...contents: string[]): HistoryMessage[] {
@@ -16,6 +18,16 @@ function chat(...contents: string[]): HistoryMessage[] {
 
 const buildPrompt = (history: HistoryMessage[], limit?: number) =>
   buildWithSystem("system", history, limit);
+
+test("numbers are not counted as shorter than they are", () => {
+  // The real tokenizer makes 1952 tokens of this log.
+  const log = Array.from(
+    { length: 95 },
+    (_, i) => `Day 1, entry ${i}: wind ${(i * 7 + 1) % 30} knots, all well on board.`,
+  ).join("\n");
+  expect(estimateTokens(log)).toBeGreaterThan(1850);
+  expect(estimateTokens(log)).toBeLessThan(2300);
+});
 
 describe("buildPrompt", () => {
   test("includes the whole chat when it fits", () => {
@@ -45,8 +57,9 @@ describe("buildPrompt", () => {
 
   test("names the files when the messages that made them are left out", () => {
     const system = (limit: number) =>
-      buildWithSystem("system", chat("a".repeat(3000), "b", "c"), limit, ["plan.md"]).messages[0]!
-        .content;
+      buildWithSystem("system", chat("a".repeat(3000), "b", "c"), limit, {
+        fileNames: ["plan.md"],
+      }).messages[0]!.content;
     expect(system(100_000)).not.toContain("plan.md");
     expect(system(1000)).toContain("plan.md");
   });
@@ -89,6 +102,7 @@ describe("streamAnswer", () => {
     let text = "";
     const reading: number[] = [];
     const writing: number[] = [];
+    const usage: TokensUsed[] = [];
     const { cutOff, calls } = await streamAnswer(
       { port, token: "token" },
       [],
@@ -97,9 +111,10 @@ describe("streamAnswer", () => {
         onDelta: ({ content }) => (text += content),
         onReading: (done) => reading.push(done),
         onWriting: (tokens) => writing.push(tokens),
+        onUsage: (used) => usage.push(used),
       },
     );
-    return { text, cutOff, reading, writing, calls };
+    return { text, cutOff, reading, writing, calls, usage };
   }
   const delta = (content: string, finish: string | null = null) =>
     `data: ${JSON.stringify({ choices: [{ finish_reason: finish, delta: { content } }] })}\n\n`;
@@ -136,6 +151,35 @@ describe("streamAnswer", () => {
         setTimeout(() => response.destroy(), 20);
       }),
     ).rejects.toThrow();
+  });
+
+  test("reports the tokens used, or counts them itself when it is cut short", async () => {
+    const usage = {
+      prompt_tokens: 900,
+      completion_tokens: 7,
+      prompt_tokens_details: { cached_tokens: 600 },
+    };
+    const whole = await run((response) => {
+      const end = `data: ${JSON.stringify({ choices: [], usage })}\n\ndata: [DONE]\n\n`;
+      response.end(`: keepalive 512/900\n\n${delta("Hello")}${end}`);
+    });
+    expect(whole.usage).toEqual([{ read: 300, written: 7 }]);
+    server?.close();
+    const seen: TokensUsed[] = [];
+    const listening = createServer((_request, response) =>
+      response.end(`: keepalive 0/80\n\n: keepalive 80/80\n\n${delta("Hel")}${delta("lo")}`),
+    );
+    server = listening;
+    await new Promise<void>((resolve) => listening.listen(0, "127.0.0.1", resolve));
+    await expect(
+      streamAnswer(
+        { port: (listening.address() as AddressInfo).port, token: "" },
+        [],
+        { thinking: false, signal: AbortSignal.timeout(5000) },
+        { onDelta: () => {}, onUsage: (used) => seen.push(used) },
+      ),
+    ).rejects.toThrow();
+    expect(seen).toEqual([{ read: 80, written: 2 }]);
   });
 
   test("a refused request is an error", async () => {

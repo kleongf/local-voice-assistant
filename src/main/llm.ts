@@ -22,6 +22,18 @@ export interface HistoryMessage extends Pick<PromptMessage, "role" | "content"> 
   steps?: ToolStep[];
 }
 
+/** What the model is told about messages that it no longer gets. */
+export interface Earlier {
+  fileNames?: string[];
+  summary?: string;
+}
+
+export interface TokensUsed {
+  /** Without those the model server still remembered. */
+  read: number;
+  written: number;
+}
+
 export interface ChatServer {
   port: number;
   token: string;
@@ -33,6 +45,8 @@ export interface AnswerEvents {
   onDelta: (delta: { content: string; thinking: string }) => void;
   /** The model is writing a tool call, which arrives only when it is complete. */
   onWriting?: (tokens: number) => void;
+  /** Called once at the end, also when the answer was stopped or failed. */
+  onUsage?: (used: TokensUsed) => void;
 }
 
 export interface Answer {
@@ -43,10 +57,12 @@ export interface Answer {
 
 /**
  * A rough count that errs on the high side. English averages about four
- * characters per token, and code and math use shorter ones.
+ * characters per token, and code and math use shorter ones. Every digit is a
+ * token of its own, so tables and logs take far more than their length suggests.
  */
 export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 3) + 8;
+  const digits = text.match(/\d/g)?.length ?? 0;
+  return Math.ceil((text.length - digits) / 3) + digits + 8;
 }
 
 /** What the model said before some tool calls, the calls, and their results. */
@@ -75,7 +91,7 @@ export function roundPrompt(
 }
 
 /** A saved message the way the model first wrote or read it. */
-function messagePrompt({ role, content, steps = [] }: HistoryMessage): PromptMessage[] {
+export function messagePrompt({ role, content, steps = [] }: HistoryMessage): PromptMessage[] {
   const prompt: PromptMessage[] = [];
   let from = 0;
   for (const round of new Set(steps.map((step) => step.round))) {
@@ -89,7 +105,7 @@ function messagePrompt({ role, content, steps = [] }: HistoryMessage): PromptMes
   return prompt;
 }
 
-function promptTokens(prompt: PromptMessage[]): number {
+export function promptTokens(prompt: PromptMessage[]): number {
   return prompt.reduce(
     (sum, { content, tool_calls }) =>
       sum + estimateTokens(content + (tool_calls ? JSON.stringify(tool_calls) : "")),
@@ -113,13 +129,17 @@ export function buildPrompt(
   system: string,
   history: HistoryMessage[],
   limit = HISTORY_TOKENS,
-  fileNames: string[] = [],
-): { messages: PromptMessage[]; trimmed: boolean } {
+  { fileNames = [], summary = "" }: Earlier = {},
+): { messages: PromptMessage[]; trimmed: boolean; kept: HistoryMessage[] } {
   const usable = history
-    .map((message) => ({ role: message.role, prompt: messagePrompt(message) }))
+    .map((message) => ({ message, role: message.role, prompt: messagePrompt(message) }))
     .filter(({ prompt }) => prompt.length > 0);
   const sizes = usable.map(({ prompt }) => promptTokens(prompt));
-  const room = Math.max(limit - estimateTokens(system + JSON.stringify(TOOLS)), 0);
+  const recap = summary
+    ? "\n\nThe first part of this chat is not shown any more. Your summary of it:\n" +
+      `<summary>\n${summary}\n</summary>`
+    : "";
+  const room = Math.max(limit - estimateTokens(system + recap + JSON.stringify(TOOLS)), 0);
   let used = 0;
   let start = 0;
   sizes.forEach((size, index) => {
@@ -131,13 +151,16 @@ export function buildPrompt(
   // A conversation should not open with an answer to a missing question.
   while (start < usable.length - 1 && usable[start]!.role === "assistant") start++;
   const files =
-    start > 0 && fileNames.length ? `\n- Files you made in this chat: ${fileNames.join(", ")}` : "";
+    (start > 0 || summary) && fileNames.length
+      ? `\n- Files you made in this chat: ${fileNames.join(", ")}`
+      : "";
   return {
     messages: [
-      { role: "system", content: system + files },
+      { role: "system", content: system + files + recap },
       ...usable.slice(start).flatMap(({ prompt }) => prompt),
     ],
     trimmed: start > 0,
+    kept: usable.slice(start).map(({ message }) => message),
   };
 }
 
@@ -156,6 +179,11 @@ export async function* readLines(body: AsyncIterable<Uint8Array>): AsyncGenerato
 }
 
 interface StreamChunk {
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    prompt_tokens_details?: { cached_tokens: number };
+  };
   choices?: {
     finish_reason?: string | null;
     delta?: {
@@ -171,7 +199,7 @@ export async function streamAnswer(
   server: ChatServer,
   messages: PromptMessage[],
   options: { thinking: boolean; tools?: object[]; maxTokens?: number; signal: AbortSignal },
-  { onReading, onDelta, onWriting }: AnswerEvents,
+  { onReading, onDelta, onWriting, onUsage }: AnswerEvents,
 ): Promise<Answer> {
   const mode = options.thinking ? "thinking" : "quick";
   const response = await fetch(`http://127.0.0.1:${server.port}/v1/chat/completions`, {
@@ -184,6 +212,7 @@ export async function streamAnswer(
       messages,
       tools: options.tools,
       stream: true,
+      stream_options: { include_usage: true },
       ...SAMPLING[mode],
       max_tokens: options.maxTokens ?? MAX_ANSWER_TOKENS[mode],
       chat_template_kwargs: { enable_thinking: options.thinking },
@@ -196,30 +225,51 @@ export async function streamAnswer(
   let cutOff = false;
   let triedTool = false;
   const calls: ToolCall[] = [];
-  for await (const line of readLines(response.body)) {
-    const reading = /^: keepalive (\d+)\/(\d+)$/.exec(line);
-    if (reading) {
-      const [done, total] = [Number(reading[1]), Number(reading[2])];
-      // chat_server.py reports the length of a tool call this way.
-      if (total === 0) onWriting?.(done);
-      else onReading?.(done, total);
+  // The server counts exactly, but only once it is done. Until then, this comes
+  // close: it sends one piece for each token.
+  const used: TokensUsed = { read: 0, written: 0 };
+  try {
+    for await (const line of readLines(response.body)) {
+      const reading = /^: keepalive (\d+)\/(\d+)$/.exec(line);
+      if (reading) {
+        const [done, total] = [Number(reading[1]), Number(reading[2])];
+        // chat_server.py reports the length of a tool call this way.
+        if (total === 0) {
+          used.written++;
+          onWriting?.(done);
+        } else {
+          used.read = done;
+          onReading?.(done, total);
+        }
+      }
+      if (!line.startsWith("data: ")) continue;
+      const event = line.slice("data: ".length);
+      if (event === "[DONE]") {
+        if (triedTool && calls.length === 0) throw new Error(BROKEN_TOOL_CALL);
+        return { cutOff, calls };
+      }
+      const chunk = JSON.parse(event) as StreamChunk;
+      if (chunk.usage) {
+        const { prompt_tokens, completion_tokens, prompt_tokens_details } = chunk.usage;
+        used.read = prompt_tokens - (prompt_tokens_details?.cached_tokens ?? 0);
+        used.written = completion_tokens;
+      }
+      const choice = chunk.choices?.[0];
+      if (!choice) continue;
+      if (choice.finish_reason === "length") cutOff = true;
+      if (choice.finish_reason === "tool_calls") triedTool = true;
+      for (const { id, function: call } of choice.delta?.tool_calls ?? []) {
+        calls.push({ id, name: call.name, arguments: call.arguments });
+      }
+      const content = choice.delta?.content ?? "";
+      const thinking = choice.delta?.reasoning ?? "";
+      if (content || thinking) {
+        used.written++;
+        onDelta({ content, thinking });
+      }
     }
-    if (!line.startsWith("data: ")) continue;
-    const event = line.slice("data: ".length);
-    if (event === "[DONE]") {
-      if (triedTool && calls.length === 0) throw new Error(BROKEN_TOOL_CALL);
-      return { cutOff, calls };
-    }
-    const choice = (JSON.parse(event) as StreamChunk).choices?.[0];
-    if (!choice) continue;
-    if (choice.finish_reason === "length") cutOff = true;
-    if (choice.finish_reason === "tool_calls") triedTool = true;
-    for (const { id, function: call } of choice.delta?.tool_calls ?? []) {
-      calls.push({ id, name: call.name, arguments: call.arguments });
-    }
-    const content = choice.delta?.content ?? "";
-    const thinking = choice.delta?.reasoning ?? "";
-    if (content || thinking) onDelta({ content, thinking });
+  } finally {
+    onUsage?.(used);
   }
   throw new Error(MODEL_STOPPED);
 }
