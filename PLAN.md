@@ -88,7 +88,7 @@ One button supports both styles, decided by how long it is pressed:
 
 States are `idle -> opening -> recording -> transcribing -> idle`. Other rules:
 
-- **Control+M does the same as the button,** whether tapped or held. It is not a Command shortcut because macOS does not report when a letter is released while Command is down.
+- **Control+M does the same as the button,** whether tapped or held. It can be changed in settings, but not to a Command shortcut, because macOS does not report when a letter is released while Command is down.
 - Enter finishes a recording without sending it, so the text can be checked first. A second Enter sends.
 - Escape cancels and discards the recording.
 - Losing the pointer or window focus during a hold stops the recording.
@@ -192,6 +192,17 @@ The model can make files with three tools: `write_file`, `edit_file`, and `read_
 - **Earlier tool calls stay in the prompt** exactly as they were, so that the model server recognizes what it has read. When they no longer fit, the model is told the names of its files instead.
 - **Web pages made by the model are kept apart.** They run in a sandbox, cannot load or send anything, and cannot leave for another website, so links to other sites do not work inside them.
 
+### Settings and colors
+
+Settings cover the page that is open, and closing them brings it back.
+
+- **One file.** `settings.json` in the app's data folder, written by the main process. A value that makes no sense is ignored, so a damaged file cannot stop the app. Settings are loaded before the first drawing, so the window never flashes in other colors.
+- **Adding a setting** takes three lines in `shared/settings.ts`: its type, its default, and its check. A new shortcut is one line in `ACTIONS` and one in `shortcuts.ts`, and appears on the page by itself.
+- **A palette is three numbers:** two OKLCH hues and a tint. `styles.css` mixes every color from them, with fixed lightness, so text stays readable at any hue. A test measures the contrast at 36 hues and in gray, in light and dark, and asks for at least 4.5 to 1.
+- **Color carries meaning** where it can: files are colored by their type, workspaces each have their own color, and the main button and your own messages use the palette.
+- **Light and dark** also apply to menus and artifacts, through Electron's `nativeTheme`. The artifact panel gets the palette in the part of its address after the `#`, which is never sent to a server and is not in copied links.
+- **Shortcuts are matched by the place of the key,** because Option changes the letters. Keys needed for typing, keys of macOS, and keys already in use are refused, with the reason.
+
 ### Privacy and safety
 
 - The model server listens only on `127.0.0.1`, on a port picked at launch. It answers only requests that carry a random token made for that launch, so a web page in your browser cannot use it.
@@ -212,6 +223,7 @@ The models load one after the other, so that their loading peaks do not add up, 
 ```
 src/
   shared/
+    settings.ts      settings, palettes, and shortcuts, with their defaults
     types.ts         what the window and the main process say to each other
     artifact-pages.ts  what artifact links answer, here and in the cloud
   viewer/            the page that shows an artifact
@@ -231,6 +243,7 @@ src/
     extract.ts       text out of PDFs, Word documents, and text files
     read-file.ts     run extract.ts in its own thread
     db.ts            save, load, and search chats, workspaces, and files
+    settings.ts      save and load the settings
     config.ts        system prompt, limits, sampling
   preload/index.ts   the API the window may use
   renderer/src/
@@ -238,8 +251,12 @@ src/
     voice.ts         recording states, and where the text goes
     press.ts         click or hold
     recorder.ts      microphone to 16 kHz samples
-    shortcuts.ts     keys that work everywhere in the window
-    components/      sidebar, chat, workspace, archive, text box, mic button, Markdown
+    shortcuts.ts     what each shortcut does
+    keys.ts          read, show, and check shortcuts
+    settings.ts      the settings, as the window sees them
+    theme.ts         put the mode and palette on the page
+    colors.ts        colors of files and workspaces
+    components/      sidebar, chat, workspace, archive, settings, text box, mic button, Markdown
     beautiful-ui/    design tokens and one component, copied from Beautiful UI
 cloud/
   worker.ts          public artifact links, on Cloudflare

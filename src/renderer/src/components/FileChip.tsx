@@ -1,3 +1,4 @@
+import { fileTone } from "../colors";
 import { FileText, LoaderCircle, X } from "lucide-react";
 
 export default function FileChip({
@@ -18,7 +19,7 @@ export default function FileChip({
       {reading ? (
         <LoaderCircle size={13} className="shrink-0 animate-spin" />
       ) : (
-        <FileText size={13} className="shrink-0" />
+        <FileText size={13} style={fileTone(name)} className="tone-ink shrink-0" />
       )}
       <span className="truncate">{name}</span>
       {onRemove && (

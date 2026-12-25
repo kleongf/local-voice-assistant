@@ -25,7 +25,7 @@ export default function Thinking({ message }: { message: Message }) {
         onClick={() => setOpen(!open)}
         className="-mx-1.5 flex w-fit items-center gap-2 rounded-control px-1.5 py-1 text-ink-3 transition-colors duration-100 hover:bg-hover-2"
       >
-        <Sparkle size={14} fill="currentColor" strokeWidth={0} />
+        <Sparkle size={14} fill="currentColor" strokeWidth={0} className="text-accent-2-ink" />
         {working ? (
           <span
             className="bg-clip-text text-[13px] font-medium text-transparent"
@@ -48,7 +48,7 @@ export default function Thinking({ message }: { message: Message }) {
       </button>
       {open && (
         <div
-          className="mt-1 ml-[5px] border-l border-line-strong py-1 pl-4 text-[13px] leading-relaxed whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]"
+          className="mt-1 ml-[5px] border-l-2 border-accent-2-tint py-1 pl-4 text-[13px] leading-relaxed whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]"
           style={{ animation: "fade-up 300ms cubic-bezier(0.23,1,0.32,1) both" }}
         >
           {message.thinking.trim()}

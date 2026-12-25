@@ -17,12 +17,14 @@ test("a file is made, shown beside the chat, and updated where it is open", asyn
   await expect(items.last()).toHaveCSS("list-style-type", "none");
 
   // The same link on its own, as in a browser.
-  const url = await app.page.locator('iframe[title="notes.md"]').getAttribute("src");
+  const src = await app.page.locator('iframe[title="notes.md"]').getAttribute("src");
+  // The panel adds the palette, which a copied link leaves out.
+  const url = src!.split("#")[0]!;
   const opened = app.electron.waitForEvent("window");
   await app.electron.evaluate(({ BrowserWindow }, address) => {
     const alone = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
     void alone.loadURL(address);
-  }, url!);
+  }, url);
   const page = await opened;
   await expect(page.getByText("Pack the tent")).toBeVisible();
   await expect(page).toHaveTitle("notes.md");
