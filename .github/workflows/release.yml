@@ -49,6 +49,9 @@ jobs:
       - run: npm run test:app -- --retries 2 --trace off
       - if: github.event_name == 'pull_request'
         run: npm run release:try
+        env:
+          # There is no certificate to protect. The app is only sealed.
+          CSC_FOR_PULL_REQUEST: true
       # To try a change to the build before it is merged.
       - if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
