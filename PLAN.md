@@ -347,6 +347,7 @@ tests/
   unit/              Vitest
   app/, fakes/       Playwright, with pretend models
   real/              Playwright, with the real models, on a Mac
+  packaged/          Playwright, updating the packaged app, on a Mac
   trial/             20 small project jobs for the real model, on a Mac
 ```
 
@@ -382,6 +383,7 @@ The whole app peaked at 5.7 GB of memory.
 | pytest | The Python processes, run with tiny random models: access token, streaming, stopping, and exiting with the app. |
 | TypeScript and ESLint | Type errors and common mistakes. |
 | `python/check_models.py`, on the Mac | Memory, speed, and transcription with the real models. |
+| `npm run test:packaged`, on a Mac | Two updates of the packaged app: one that works, and one that does not start and is put back. GitHub runs it before it publishes a version. |
 | `npm run test:real`, on the Mac | Code, math, long chats, thinking, stopping, and a spoken sentence, with the real models. It can drive the packaged app too. |
 
 Last, a check only Kevin can do: speak 10 sentences with technical words such as "NumPy", "async", and "eigenvalue". Parakeet may mishear jargon. If so, `parakeet-mlx` supports boosting chosen words.
