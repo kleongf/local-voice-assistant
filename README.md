@@ -99,7 +99,7 @@ To stop uploading, delete `cloud.json` from the app's data folder. To take every
 
 ## Develop
 
-Every merge into `main` that changes more than a text runs the tests and publishes a new version, in `.github/workflows/release.yml`.
+Every merge into `main` that changes more than a text runs the tests and publishes a new version, in `.github/workflows/release.yml`. If GitHub Actions is not available, `npm run release` does the same from a Mac with the newest `main`, without the tests.
 
 
 ```sh

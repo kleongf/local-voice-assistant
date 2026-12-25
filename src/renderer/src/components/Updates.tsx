@@ -20,7 +20,7 @@ export default function Updates() {
   return (
     <Part title="Updates">
       <Rows>
-        <Row label={`Version ${version}`} about={<Status now={now} />}>
+        <Row label={`This is version ${version}`} about={<Status now={now} named />}>
           <Buttons now={now} canCheck />
         </Row>
         {"update" in now && now.update && now.update.notes.length > 0 && (
@@ -64,7 +64,8 @@ export function UpdateCard() {
   );
 }
 
-function Status({ now }: { now: UpdateState }) {
+/** With `named`, says which version it is about. */
+function Status({ now, named = false }: { now: UpdateState; named?: boolean }) {
   switch (now.state) {
     case "off":
       return now.reason;
@@ -75,7 +76,7 @@ function Status({ now }: { now: UpdateState }) {
     case "checking":
       return "Checking…";
     case "available":
-      return `Ready to download, ${megabytes(now.update.size)} MB. The app restarts afterwards.`;
+      return `${named ? `Version ${now.update.version} is ready` : "Ready"} to download, ${megabytes(now.update.size)} MB. The app restarts afterwards.`;
     case "downloading":
       return <Progress done={now.done} total={now.update.size} />;
     case "waiting":

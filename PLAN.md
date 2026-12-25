@@ -245,7 +245,7 @@ Settings cover the page that is open, and closing them brings it back.
 
 ### Updates
 
-After each merge, GitHub Actions runs the tests, builds the app on a Mac, and publishes it as release `0.1.<number of the run>`. `updates.ts` finds the newest release, and one click installs it.
+After each merge, GitHub Actions runs the tests, builds the app on a Mac, and publishes it as release `0.1.<one more than the last>`. `npm run release` does that from a Mac too. `updates.ts` finds the newest release, and one click installs it.
 
 - **GitHub's own tool does the download.** The repository is private, and `gh` is already signed in on Kevin's Mac. So the app holds no token, and the repository does not have to be public.
 - **Electron's updater is not used,** because it only accepts apps signed with an Apple developer ID. Instead the app checks the download itself: the checksum that GitHub gives, the seal of the app, its name, and its version.

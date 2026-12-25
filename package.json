@@ -16,6 +16,8 @@
     "build:viewer": "vite build --config vite.viewer.config.ts",
     "cloud:setup": "npm run build:viewer && node cloud/setup.js",
     "package": "npm run build && cp -f \"$(command -v uv)\" build/uv && electron-builder --mac",
+    "release": "build/release.sh --publish",
+    "release:try": "build/release.sh",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
