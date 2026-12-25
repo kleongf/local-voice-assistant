@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { delimiter, join, resolve } from "node:path";
@@ -97,6 +97,29 @@ test("a restart waits for the answer, and for an unsent file", async ({ app }) =
   await app.page.getByRole("button", { name: "Remove version-1.sql" }).click();
   await expect.poll(() => restarts(app)).toBe(true);
   await expect(card(app)).toContainText("Restarting…");
+});
+
+test("clears away the version before, and says if an update did not start", async ({ app }) => {
+  const updates = join(app.dataFolder, "updates");
+  const resources = join(updates, "old.app/Contents/Resources");
+  mkdirSync(resources, { recursive: true });
+  // The smallest archive that Electron takes for a folder: sizes, then the names in it.
+  const names = '{"files":{"a.js":{"size":0,"offset":"0"}}}'.padEnd(44);
+  const sizes = Buffer.alloc(16);
+  [4, names.length + 8, names.length + 4, names.length].forEach((size, index) =>
+    sizes.writeUInt32LE(size, index * 4),
+  );
+  writeFileSync(join(resources, "app.asar"), Buffer.concat([sizes, Buffer.from(names)]));
+  writeFileSync(join(updates, "failed"), "9.0.0\n");
+
+  await open(app, "9.0.0");
+  await expect.poll(() => existsSync(updates)).toBe(false);
+  await settings(app);
+  await expect(part(app).getByRole("alert")).toContainText("Version 9.0.0 did not start");
+  // It is not offered again by itself, but can be asked for.
+  await expect(card(app)).toBeHidden();
+  await part(app).getByRole("button", { name: "Check now" }).click();
+  await expect(card(app)).toContainText("Version 9.0.0");
 });
 
 test("a damaged download is refused", async ({ app }) => {

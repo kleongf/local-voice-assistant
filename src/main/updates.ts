@@ -258,7 +258,9 @@ export class Updates {
   }
 
   private async clean(): Promise<void> {
-    await rm(this.options.folder, { recursive: true, force: true }).catch((error: unknown) =>
+    // Electron's own functions take the app.asar inside an app for a folder, and
+    // cannot delete it.
+    await run("/bin/rm", ["-rf", this.options.folder]).catch((error: unknown) =>
       this.options.log(`[update] ${String(error)}`),
     );
   }
