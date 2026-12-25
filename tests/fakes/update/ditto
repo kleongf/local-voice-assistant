@@ -1,0 +1,3 @@
+#!/bin/sh
+# Pretends to unpack the download: ditto -x -k <zip> <folder>
+mkdir -p "$4/Local Voice Assistant.app/Contents"

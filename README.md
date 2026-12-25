@@ -36,6 +36,14 @@ Open settings from the bottom of the sidebar, the menu bar, or with Command+Comm
 
 They are saved in `settings.json`, in the same folder as your chats.
 
+## Updates
+
+When there is a new version, a card at the bottom of the sidebar offers it. Click **Update**: the app downloads it, waits until the current answer, command, or recording is finished, and restarts. Chats, settings, and models stay as they are. If the new version does not start, the old one is put back by itself.
+
+Updates come from this private repository through [GitHub's command line tool](https://cli.github.com), with the account that is signed in there (`gh auth login`). The app does not see or store the sign-in. It asks GitHub for the newest version when it opens and every four hours, which the settings can turn off.
+
+macOS may ask for the microphone again after an update, because the app has no Apple developer ID.
+
 ## Avatar
 
 A small 3D robot or cat shows what the assistant is doing: listening, thinking, answering, or sorry when something fails. It looks at your pointer. Click it to play, or drag it to turn it around. It takes its colors from the palette.
@@ -69,7 +77,7 @@ npm run package
 open dist/mac-arm64
 ```
 
-Drag **Local Voice Assistant** to Applications. The first launch installs its Python packages and downloads the models, about 5.6 GB. After that it needs no internet connection.
+Drag **Local Voice Assistant** to Applications. The first launch installs its Python packages and downloads the models, about 5.6 GB. After that it only needs the internet for [updates](#updates), and answers work without it. To avoid building the app yourself, download the newest version from the releases instead: `gh release download --repo kleongf/local-voice-assistant --pattern "*.zip"`.
 
 The app is signed for the Mac that built it. To give it to someone else, it would need an Apple developer ID.
 
@@ -90,6 +98,9 @@ It opens your browser to sign in, puts a small Worker on your account, and saves
 To stop uploading, delete `cloud.json` from the app's data folder. To take everything offline, also delete the `assistant-artifacts` Worker in Cloudflare's dashboard.
 
 ## Develop
+
+Every merge into `main` that changes more than a text runs the tests and publishes a new version, in `.github/workflows/release.yml`.
+
 
 ```sh
 uv sync --project python   # once

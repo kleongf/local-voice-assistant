@@ -2,6 +2,7 @@ import { MAX_FILE_BYTES, MAX_FILES_PER_MESSAGE } from "@shared/files";
 import type {
   Artifact,
   AppStatus,
+  AppUpdate,
   AssistantApi,
   Chat,
   ContextUse,
@@ -37,6 +38,7 @@ export type Page = "chat" | "workspace" | "archive";
 
 interface State {
   status: AppStatus;
+  update: AppUpdate | null;
   chats: Chat[];
   workspaces: Workspace[];
   page: Page;
@@ -71,6 +73,7 @@ export const useStore = create<State>(() => ({
     chat: { state: "starting" },
     speech: { state: "starting" },
   },
+  update: null,
   chats: [],
   workspaces: [],
   page: "chat",
@@ -101,6 +104,7 @@ export function showError(error: unknown): void {
 
 export async function connect(): Promise<void> {
   api.onStatus((status) => set({ status }));
+  api.onUpdate((update) => set({ update }));
   api.onChatsChanged((chats) => set({ chats }));
   api.onWorkspacesChanged((workspaces) => set({ workspaces }));
   api.onMessage((message) => {
@@ -114,12 +118,13 @@ export async function connect(): Promise<void> {
   });
   api.onArtifactsChanged(() => void loadArtifacts(true));
   api.onOpenSettings(() => setSettingsOpen(true));
-  const [status, chats, workspaces] = await Promise.all([
+  const [status, chats, workspaces, update] = await Promise.all([
     api.getStatus(),
     api.listChats(),
     api.listWorkspaces(),
+    api.getUpdate(),
   ]);
-  set({ status, chats, workspaces });
+  set({ status, chats, workspaces, update });
 }
 
 export async function loadContext(): Promise<void> {

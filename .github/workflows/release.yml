@@ -1,0 +1,80 @@
+# Builds the app after each merge, for the app's Update button to download.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  # Tries out changes to the build itself, without publishing anything.
+  pull_request:
+    paths: [.github/workflows/release.yml, electron-builder.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  # Only the newest version matters, and minutes on a Mac are limited.
+  cancel-in-progress: true
+
+jobs:
+  # On Linux, which costs a tenth of a Mac.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      # The sandbox for commands needs these on Linux.
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap socat xvfb
+      # Lets the sandbox make its own user namespace.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      # Opening windows is slow on a shared machine, so a test may try twice.
+      - run: xvfb-run -a npm run test:app -- --retries 2 --trace off
+
+  build:
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      VERSION: 0.1.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      # The app takes this copy of uv along.
+      - uses: astral-sh/setup-uv@v7
+        with: { enable-cache: false }
+      - run: npm ci
+      - run: npm run package -- --config.extraMetadata.version="$VERSION"
+      - name: Check and compress the app
+        run: |
+          app="dist/mac-arm64/Local Voice Assistant.app"
+          codesign --verify --deep --strict "$app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$VERSION"
+          lipo -archs "$app/Contents/Resources/uv" | grep -q arm64
+          ditto -c -k --keepParent "$app" "dist/local-voice-assistant-$VERSION.zip"
+          ls -l dist/*.zip
+      # To try a change to the build before it is merged.
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: dist/*.zip
+          compression-level: 0
+          retention-days: 1
+      - name: Publish
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" "dist/local-voice-assistant-$VERSION.zip" \
+            --target "$GITHUB_SHA" --title "Version $VERSION" --generate-notes --latest
