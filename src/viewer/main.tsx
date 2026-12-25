@@ -3,8 +3,7 @@ import { extension } from "@shared/artifact-pages";
 import { Check, Copy, Download } from "lucide-react";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Streamdown } from "streamdown";
-import { plugins, preprocess, remarkPlugins, SHIKI_THEMES } from "../renderer/src/markdown";
+import FileContent, { isMarkdown } from "../renderer/src/components/FileContent";
 import { followPage } from "./look";
 import "../renderer/src/styles.css";
 import "./viewer.css";
@@ -120,35 +119,11 @@ function Content({ artifact: { name, content, version } }: { artifact: ArtifactD
   if (type === "svg") {
     return <img src={raw} alt={name} className="mx-auto max-h-full max-w-full bg-white p-6" />;
   }
-  const isMarkdown = type === "md" || type === "markdown";
   return (
-    <div className={isMarkdown ? "document" : "source"}>
-      <Streamdown
-        className="answer"
-        mode="static"
-        plugins={plugins}
-        remarkPlugins={remarkPlugins}
-        components={{
-          img: ({ alt }) => <span className="text-ink-3">[Image: {alt || "no description"}]</span>,
-        }}
-        shikiTheme={[...SHIKI_THEMES]}
-        controls={{ code: isMarkdown, table: false }}
-        codeBlockMaxHeight={0}
-        tableMaxHeight={0}
-        linkSafety={{ enabled: false }}
-        lineNumbers={false}
-      >
-        {isMarkdown ? preprocess(content) : asCodeBlock(content, type)}
-      </Streamdown>
+    <div className={isMarkdown(name) ? "document" : "source"}>
+      <FileContent name={name} content={content} plain />
     </div>
   );
-}
-
-/** Uses a longer fence than any inside the file, so that it cannot end early. */
-function asCodeBlock(content: string, language: string): string {
-  const longest = Math.max(2, ...[...content.matchAll(/`+/g)].map(([ticks]) => ticks.length));
-  const fence = "`".repeat(longest + 1);
-  return `${fence}${language}\n${content}\n${fence}`;
 }
 
 followPage();

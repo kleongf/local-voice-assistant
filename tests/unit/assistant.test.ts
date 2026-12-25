@@ -19,7 +19,7 @@ import { Projects } from "../../src/main/project/projects";
 import { ChatStore } from "../../src/main/db";
 import type { AnswerEvents, PromptMessage } from "../../src/main/llm";
 import * as llm from "../../src/main/llm";
-import type { ToolCall } from "../../src/main/tools";
+import { MAKE_FILE, type ToolCall, withoutHeredoc } from "../../src/main/tools";
 
 /** One request to the pretend model, answered by the test. */
 interface Call {
@@ -38,7 +38,8 @@ let assistant: Assistant;
 let calls: Call[];
 let shown: Message[];
 
-const quick = { thinking: false };
+const quick = { thinking: false, makeFile: false };
+const file = { ...quick, makeFile: true };
 const say = (text: string, workspaceId: string | null = null, fileIds: string[] = []) => ({
   text,
   workspaceId,
@@ -187,7 +188,7 @@ describe("Assistant", () => {
   });
 
   test("files are made, changed, and remembered as the model wrote them", async () => {
-    const { chat } = assistant.send(null, say("make a list"), quick);
+    const { chat } = assistant.send(null, say("make a list"), file);
     const first = await call(0);
     first.say("I will make it.\n");
     const write = { name: "list.md", content: "- milk\n- $5 bread" };
@@ -195,7 +196,11 @@ describe("Assistant", () => {
     const second = await call(1);
     expect(second.prompt.slice(-2)).toMatchObject([
       { role: "assistant", content: "I will make it.", tool_calls: [{ id: "a" }] },
-      { role: "tool", content: "Saved list.md. The user can see it.", tool_call_id: "a" },
+      {
+        role: "tool",
+        content: "Saved list.md. The user can open it from its card in the chat.",
+        tool_call_id: "a",
+      },
     ]);
     const edit = { name: "list.md", old_text: "milk", new_text: "$& eggs" };
     second.finish(false, [
@@ -226,6 +231,72 @@ describe("Assistant", () => {
     // The same start as before, so the model server need not read it again.
     expect(later.prompt.slice(0, third.prompt.length)).toEqual(third.prompt);
     expect(later.prompt.at(-2)).toEqual({ role: "assistant", content: "Done." });
+  });
+
+  test("without the switch, a new file stays in the chat, and an old one can change", async () => {
+    const write = (name: string, content: string): ToolCall[] => [
+      { id: "a", name: "write_file", arguments: JSON.stringify({ name, content }) },
+    ];
+    const { chat } = assistant.send(null, say("reverse a string"), quick);
+    const first = await call(0);
+    expect(first.prompt.at(-1)!.content).toBe("reverse a string");
+    const command = "cat > reverse.py << 'EOF'\nprint(1)\nEOF";
+    first.finish(false, [{ id: "a", name: "run_command", arguments: JSON.stringify({ command }) }]);
+    expect((await call(1)).prompt.at(-1)!.content).toContain("“Make a file” is off");
+    calls[1]!.finish();
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    expect(last(chat.id).steps).toMatchObject([{ failed: false, artifactId: null }]);
+    expect(store.listArtifacts(chat.id)).toEqual([]);
+    const placed = join(folder, "chats", chat.id, "reverse.py");
+    expect(readFileSync(placed, "utf8")).toBe("print(1)\n");
+
+    // With the switch on, answering again makes the file.
+    assistant.answerAgain(chat.id, file);
+    const again = await call(2);
+    expect(again.prompt.at(-1)!.content).toBe(`${MAKE_FILE}\n\nreverse a string`);
+    again.fail(new Error("Oh no"));
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("error"));
+    // From then on, the question keeps it.
+    assistant.answerAgain(chat.id, quick);
+    const kept = await call(3);
+    expect(kept.prompt).toEqual(again.prompt);
+    kept.finish(false, write("reverse.py", "print(2)"));
+    (await call(4)).finish();
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    expect(store.listArtifacts(chat.id)).toHaveLength(1);
+
+    assistant.send(chat.id, say("print 3 instead"), quick);
+    const change = await call(5);
+    expect(change.prompt.at(-1)!.content).toBe("print 3 instead");
+    change.finish(false, write("reverse.py", "print(3)"));
+    expect((await call(6)).prompt.at(-1)!.content).toContain("Saved reverse.py");
+    expect((await artifacts.readByName(chat.id, "reverse.py")).content).toBe("print(3)");
+  });
+
+  test("a command that only writes a file counts as write_file", () => {
+    const run = (command: string): ToolCall => ({
+      id: "a",
+      name: "run_command",
+      arguments: JSON.stringify({ command, destructive: true }),
+    });
+    const writes = (command: string) => {
+      const { name, arguments: given } = withoutHeredoc(run(command));
+      return name === "write_file" ? (JSON.parse(given) as object) : null;
+    };
+    const wanted = { name: "a.js", content: "let a = `$1`;\n\nb();\n" };
+    expect(writes("cat > a.js << 'EOF'\nlet a = `$1`;\n\nb();\nEOF")).toEqual(wanted);
+    expect(writes("cat <<\"END\" > 'a.js'\nlet a = `$1`;\n\nb();\nEND\n")).toEqual(wanted);
+    expect(writes("cat > a.txt << EOF\nplain\nEOF")).toEqual({ name: "a.txt", content: "plain\n" });
+    for (const command of [
+      "cat > a.txt << EOF\n$HOME\nEOF",
+      "cat > a.js << 'EOF'\nb();\nEOF\nnode a.js",
+      "cat >> a.js << 'EOF'\nb();\nEOF",
+      "cat > ../a.js << 'EOF'\nb();\nEOF",
+      "cat > a.js << 'EOF'\nb();",
+      "cat a.js",
+    ]) {
+      expect(writes(command)).toBeNull();
+    }
   });
 
   test("a model that never stops using tools is stopped", async () => {
@@ -547,7 +618,7 @@ describe("The terminal of an ordinary chat", () => {
     });
 
   test("asks, runs in the chat's own folder, and shares its files", async () => {
-    const { chat } = assistant.send(null, say("make and count"), quick);
+    const { chat } = assistant.send(null, say("make and count"), file);
     const given = { name: "a.txt", content: "one\n" };
     (await call(0)).finish(false, [
       { id: "w", name: "write_file", arguments: JSON.stringify(given) },
@@ -573,11 +644,11 @@ describe("The terminal of an ordinary chat", () => {
     const { chat } = assistant.send(null, say("list my downloads"), quick);
     (await call(0)).finish(false, run("ls ~/no-such-folder"));
     assistant.decide(chat.id, (await asks(chat.id)).id, "once");
-    expect((await call(1)).prompt.at(-1)!.content).toContain("Work in a folder");
+    expect((await call(1)).prompt.at(-1)!.content).toContain("choose a project folder");
     // A command that fails for another reason does not need it.
     calls[1]!.finish(false, run("ls no-such-file"));
     assistant.decide(chat.id, (await asks(chat.id)).id, "once");
-    expect((await call(2)).prompt.at(-1)!.content).not.toContain("Work in a folder");
+    expect((await call(2)).prompt.at(-1)!.content).not.toContain("choose a project folder");
     calls[2]!.finish();
     await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
   });
@@ -739,11 +810,11 @@ describe("Assistant in a project", () => {
   test("a chat that gets a project later is told so once", async () => {
     const { chat } = assistant.send(null, say("run ls"), quick);
     const first = await call(0);
-    expect(first.prompt[0]!.content).toContain("Work in a folder");
-    first.say("Click it.");
+    expect(first.prompt[0]!.content).toContain("choose a project folder");
+    first.say("Move it.");
     first.finish();
     await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
-    expect(assistant.workIn(project, chat.id, null)).toBe(workspaceId);
+    store.moveChat(chat.id, workspaceId);
     for (const told of [true, false]) {
       const count = calls.length;
       assistant.send(chat.id, say("and now?"), quick);

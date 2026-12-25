@@ -205,6 +205,8 @@ The database is `chats.db` in the app's data folder, `~/Library/Application Supp
 
 The model can make files with three tools: `write_file`, `edit_file`, and `read_file`. `mlx_lm.server` already understands Qwen's tool calls, so `assistant.ts` only runs them and lets the model go on, for at most 8 rounds.
 
+- **"Make a file" is a switch for one message.** Without it, the model sometimes saved a file for a plain coding question. It puts a note in front of the message, as the project modes do, because leaving out the tools would make the model reread the whole chat. Answering again keeps the switch as it was.
+- **The app enforces the switch.** While it is off, a new file from `write_file` is shown in the chat as text or code instead, so nothing has to be written twice. It is also put in the folder of the chat's commands, so that code can be written and then run. A command that only writes one file, such as `cat > a.js << EOF`, counts as `write_file`, because the real model tried that too. Files that the model made earlier can always be changed.
 - **Each artifact is an ordinary file** in `artifacts/<id>/` in the app's data folder, and belongs to one chat. There is no second copy of its content in the database, so edits made in another program count too.
 - **Every artifact has a page** at `http://127.0.0.1:47821/a/<id>`, which checks for a new version every second. Markdown is formatted, web pages and SVG pictures are shown, and anything else is highlighted as code. The panel in the app shows the same page.
 - **Public links** are optional. After `npm run cloud:setup`, a Cloudflare Worker serves the same page from a Durable Object, which always returns the newest version. Public pages check every 5 seconds, because Cloudflare's free plan allows 100,000 requests a day. Uploads and deletions that fail are repeated until they work.
@@ -216,9 +218,9 @@ The model can make files with three tools: `write_file`, `edit_file`, and `read_
 
 A workspace can have a project folder. Its chats then get five other tools, `search_files`, `read_file`, `edit_file`, `write_file`, and `run_command`, in place of the ones for artifacts. The code is in `src/main/project/`.
 
-- **Any chat can get one,** with "Work in a folder" under the text box. A chat outside a workspace moves into the one for that folder, which is made if needed. The model is told to point to that button when it needs the user's files.
+- **It is chosen on the workspace's page.** A chat gets it by being moved into that workspace. The model is told to say so when it needs the user's files.
 - **An ordinary chat can run commands too,** in a folder of its own, `chats/<id>/` in the app's data folder. Rules, sandbox, and approvals are the same, but there is no "Always allow" and no Undo. The chat's artifacts are copied there before a command, and changes to them are copied back. Links are never followed in either direction, because an artifact can have a public address. Deleting the chat deletes the folder.
-- **Two switches for each chat.** The mode (Plan, Build, or Debug) says what the model may do, and approvals (Ask for edits or Auto) say when it has to ask. The app enforces both, whatever the model does. Switching to Build is also the way around Debug's rule that a command comes first.
+- **Two switches for each chat.** The mode (Plan, Build, or Debug) says what the model may do, and approvals (Ask or Auto) say when it has to ask. The app enforces both, whatever the model does. Switching to Build is also the way around Debug's rule that a command comes first.
 - **The mode's instructions go in front of the newest message,** not into the system prompt, so that the model server still recognizes the chat after a switch.
 - **Every command is tagged** safe, destructive, or unknown, in `judge.ts`. A command is safe only if every part of it is on a list of commands known to be harmless. `cc-safety-net` and the model's own opinion can add a warning, but never take one away. Auto stops at everything that is not safe. That includes running a file of the project, such as `node report.js`, because the app cannot tell what it does.
 - **Always allow** makes one command, word for word, run without asking in all chats of the workspace, in both approval settings. It is not offered for a command tagged destructive, and a command that is later tagged so asks again. The list is on the workspace's page, and choosing another folder empties it. The files that a command uses can still change after it was allowed.
@@ -233,6 +235,8 @@ Tried with the real model on the M2 Air, once, with thinking off: it did 20 of 2
 Not built yet: shortening old results within a long answer, internet access for commands, and web browsing.
 
 ### Settings and colors
+
+The buttons of the text box stay on one row. They show their names while there is room, and only icons when it is narrow.
 
 Settings cover the page that is open, and closing them brings it back.
 

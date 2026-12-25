@@ -37,11 +37,11 @@ export default function ContextMeter() {
     <Popover.Root>
       <Popover.Trigger
         aria-label={`Context: ${percent}% full${compacting ? ", summarizing" : ""}`}
-        title="What the model reads"
+        title={`Context: ${percent}% full. Shows what the model reads.`}
         className="flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-[12px] text-ink-2 tabular-nums transition-colors duration-150 hover:bg-hover hover:text-ink"
       >
         <Ring share={share} working={compacting} />
-        {percent}%
+        <span className="name">{percent}%</span>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="top" align="end" sideOffset={8} className="z-50">

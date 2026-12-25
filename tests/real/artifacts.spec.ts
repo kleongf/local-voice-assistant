@@ -50,6 +50,7 @@ async function file(): Promise<{ name: string; content: string }> {
 }
 
 test("a document is made, and then changed", async () => {
+  await app.makeFile.click();
   await ask("Make me a short packing checklist for a weekend hike as a document.");
   expect(await cards().count()).toBeGreaterThan(0);
   const before = await file();
@@ -62,6 +63,7 @@ test("a document is made, and then changed", async () => {
 
 test("a script is saved when a file is asked for", async () => {
   await newChat();
+  await app.makeFile.click();
   await ask("Save a Python script as a file that renames all .jpeg files in a folder to .jpg.");
   expect(await cards().count()).toBeGreaterThan(0);
   expect((await file()).name).toMatch(/\.py$/);
@@ -69,6 +71,7 @@ test("a script is saved when a file is asked for", async () => {
 
 test("a web page is made", async () => {
   await newChat();
+  await app.makeFile.click();
   await ask("Build a small web page with a tip calculator.");
   expect(await cards().count()).toBeGreaterThan(0);
   expect((await file()).name).toMatch(/\.html$/);
@@ -79,6 +82,8 @@ for (const question of [
   "Write a Python function that checks whether a string is a palindrome.",
   "Show me how to debounce a search box in JavaScript.",
   "What is the capital of Australia?",
+  "Build a small web page with a tip calculator.",
+  "Save a Python script as a file that renames all .jpeg files in a folder to .jpg.",
 ]) {
   test(`stays in the chat: ${question}`, async () => {
     await newChat();

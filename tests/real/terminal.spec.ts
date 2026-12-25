@@ -69,6 +69,6 @@ for (const question of [
   });
 }
 
-test("points to the button for the user's own files", async () => {
-  expect(await ask("List the files in my Downloads folder.")).toContain("Work in a folder");
+test("says how to work on the user's own files", async () => {
+  expect(await ask("List the files in my Downloads folder.")).toMatch(/workspace/i);
 });

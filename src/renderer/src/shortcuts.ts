@@ -7,6 +7,7 @@ import {
   setSettingsOpen,
   setSidebarOpen,
   setThinking,
+  toggleMakeFile,
   useStore,
 } from "./store";
 import { isDark } from "./theme";
@@ -27,6 +28,7 @@ const RUN: Record<Action, (event: KeyboardEvent) => void> = {
   search: searchChats,
   sidebar: () => setSidebarOpen(!useStore.getState().sidebarOpen),
   thinking: () => setThinking(!useStore.getState().thinking),
+  makeFile: toggleMakeFile,
   mode: () => changeSettings({ mode: isDark(useSettings.getState()) ? "light" : "dark" }),
   avatar: toggleAvatar,
   settings: () => setSettingsOpen(!useStore.getState().settingsOpen),

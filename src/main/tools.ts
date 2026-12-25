@@ -31,6 +31,10 @@ function tool(name: string, description: string, properties: Record<string, obje
 /** About as much as fits in the prompt besides the chat. */
 const MAX_READ_LENGTH = 16_000;
 
+/** Goes in front of a message that was sent with the switch on. */
+export const MAKE_FILE =
+  "[Make a file is on: save what the user asks for with write_file. To change a file you made in this chat, use edit_file.]";
+
 /** Projects have it too. */
 export const commandTool = (where: string) =>
   tool("run_command", `Run one shell command in ${where}, and get its output.`, {
@@ -46,7 +50,7 @@ export const TOOLS = [
   tool(
     "write_file",
     "Create a file the user can open, or replace all of an existing one. " +
-      "Only for a document, web page, or file the user asked for, not for code in an answer. " +
+      "Only make a new one when the message says [Make a file is on]. " +
       "Markdown is shown formatted, and HTML is shown as a working web page. " +
       "Put all CSS and JavaScript inside the HTML file, because it cannot load anything from the internet.",
     { name: file, content: { type: "string", description: "The whole file" } },
@@ -60,9 +64,51 @@ export const TOOLS = [
   commandTool("this chat's own folder"),
 ];
 
+/**
+ * A command that does nothing but write one file, as the write_file call it
+ * should have been. The model sometimes gets around the switch this way.
+ */
+export function withoutHeredoc(call: ToolCall): ToolCall {
+  if (call.name !== "run_command") return call;
+  let command: unknown;
+  try {
+    command = (JSON.parse(call.arguments) as Record<string, unknown>).command;
+  } catch {
+    return call;
+  }
+  if (typeof command !== "string") return call;
+  const [first = "", ...lines] = command.trim().split("\n");
+  const target = String.raw`>\s*(?<file>[\w.-]+|"[\w .-]+"|'[\w .-]+')`;
+  const mark = String.raw`<<\s*(?<mark>\w+|"\w+"|'\w+')`;
+  const found =
+    new RegExp(`^cat\\s*${target}\\s*${mark}$`).exec(first) ??
+    new RegExp(`^cat\\s*${mark}\\s*${target}$`).exec(first);
+  if (!found) return call;
+  const unquoted = (text: string) => text.replace(/["']/g, "");
+  const { file: name, mark: end } = found.groups as { file: string; mark: string };
+  // Anything after the end of the text is another command.
+  if (lines.indexOf(unquoted(end)) !== lines.length - 1) return call;
+  const content = lines.slice(0, -1).join("\n") + "\n";
+  // Without quotes, the shell would fill these in.
+  if (end === unquoted(end) && /[$`\\]/.test(content)) return call;
+  return {
+    ...call,
+    name: "write_file",
+    arguments: JSON.stringify({ name: unquoted(name), content }),
+  };
+}
+
+export interface FileContext {
+  artifacts: Artifacts;
+  chatId: string;
+  /** Where the chat's commands run. */
+  folder: string;
+  /** Without it, only files that the model has already made can be changed. */
+  mayMake: boolean;
+}
+
 export async function runTool(
-  artifacts: Artifacts,
-  chatId: string,
+  { artifacts, chatId, folder, mayMake }: FileContext,
   call: ToolCall,
 ): Promise<ToolResult> {
   try {
@@ -74,12 +120,26 @@ export async function runTool(
     };
     switch (call.name) {
       case "write_file": {
-        const row = await artifacts.write(chatId, get("name"), get("content"));
-        return done(`Saved ${row.name}. The user can see it.`, row.id);
+        const [name, content] = [get("name"), get("content")];
+        if (!mayMake && !(await artifacts.has(chatId, name))) {
+          // Small models forget the rule. Writing it all again would take as
+          // long as the first time, so the window shows it from this call.
+          const placed = await artifacts.place(folder, name, content);
+          return {
+            result:
+              "No file was made for the user, because “Make a file” is off. They already see the text above, in the chat. " +
+              "Do not repeat it, and do not say that you made or saved a file. If they asked for one, say that " +
+              `“Make a file” under the text box saves the next answer as a file. Only run_command can use it, as ${placed}.`,
+            failed: false,
+            artifactId: null,
+          };
+        }
+        const row = await artifacts.write(chatId, name, content);
+        return done(`Saved ${row.name}. The user can open it from its card in the chat.`, row.id);
       }
       case "edit_file": {
         const row = await artifacts.edit(chatId, get("name"), get("old_text"), get("new_text"));
-        return done(`Changed ${row.name}. The user can see it.`, row.id);
+        return done(`Changed ${row.name}. The user can open it from its card in the chat.`, row.id);
       }
       case "read_file": {
         const { row, content } = await artifacts.readByName(chatId, get("name"));
