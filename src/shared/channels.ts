@@ -17,6 +17,7 @@ export const REQUESTS = [
   "updateWorkspace",
   "deleteWorkspace",
   "chooseFolder",
+  "workInFolder",
   "removeFolder",
   "addFile",
   "removeFile",

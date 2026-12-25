@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type {
   AnswerOptions,
   Chat,
@@ -39,7 +40,7 @@ import {
   type TokensUsed,
 } from "./llm";
 import { ProjectAnswer } from "./project/answer";
-import { MAX_PROJECT_ROUNDS, MODE_PROMPTS, UNDONE } from "./project/modes";
+import { MAX_PROJECT_ROUNDS, MODE_PROMPTS, NEW_PROJECT, UNDONE } from "./project/modes";
 import type { Projects } from "./project/projects";
 import { runTool, TOOLS } from "./tools";
 
@@ -169,6 +170,26 @@ export class Assistant {
       this.workspacesChanged();
     }
     asking.decide(decision !== "no");
+  }
+
+  /**
+   * Give a chat a project folder, or a new chat if there is no ID. A chat
+   * outside any workspace goes into the one for that folder.
+   * Returns the workspace.
+   */
+  workIn(folder: string, chatId: string | null, workspaceId: string | null): string {
+    let id = workspaceId;
+    if (id) {
+      this.store.setFolder(id, folder);
+    } else {
+      const found = this.store.listWorkspaces().find((one) => one.folder === folder);
+      id = found?.id ?? this.store.createWorkspace(basename(folder)).id;
+      if (!found) this.store.setFolder(id, folder);
+      if (chatId) this.store.moveChat(chatId, id);
+    }
+    this.workspacesChanged();
+    this.chatsChanged();
+    return id;
   }
 
   forgetCommand(workspaceId: string, command: string): void {
@@ -596,6 +617,12 @@ export class Assistant {
     // When answering again, the files are chosen again too.
     const history = store.getHistory(job.chatId).filter(({ id }) => id !== job.message.id);
     const newest = history.at(-1)!;
+    const isNewProject =
+      folder !== null &&
+      history.length > 1 &&
+      !history
+        .slice(0, -1)
+        .some(({ content }) => Object.values(MODE_PROMPTS).some((mode) => content.includes(mode)));
     newest.content = question.content;
     const undone = saved.findLast(({ role }) => role === "assistant")?.changes?.undone;
     let prompt = buildPrompt(system, history, HISTORY_TOKENS, earlier, tools);
@@ -614,6 +641,7 @@ export class Assistant {
       // The mode goes here, because a change in the system prompt would make the
       // model read the whole chat again.
       const context = [
+        isNewProject ? NEW_PROJECT : "",
         folder && undone ? UNDONE : "",
         folder ? MODE_PROMPTS[mode] : "",
         files.context,

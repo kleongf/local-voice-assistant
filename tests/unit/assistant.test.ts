@@ -661,6 +661,26 @@ describe("Assistant in a project", () => {
     expect(store.getWorkspace(workspaceId)!.allowed).toEqual([]);
   });
 
+  test("a chat that gets a project later is told so once", async () => {
+    const { chat } = assistant.send(null, say("run ls"), quick);
+    const first = await call(0);
+    expect(first.prompt[0]!.content).toContain("Work in a folder");
+    first.say("I cannot do that here.");
+    first.finish();
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    expect(assistant.workIn(project, chat.id, null)).toBe(workspaceId);
+    for (const told of [true, false]) {
+      const count = calls.length;
+      assistant.send(chat.id, say("and now?"), quick);
+      const { prompt, say: answer, finish } = await call(count);
+      expect(prompt[0]!.content).toContain("working in a project folder");
+      expect(prompt.at(-1)!.content.includes("now works in a project folder")).toBe(told);
+      answer("Yes.");
+      finish();
+      await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    }
+  });
+
   test("another project folder starts with nothing allowed", () => {
     store.setAllowed(workspaceId, ["npm start"]);
     store.setFolder(workspaceId, project);

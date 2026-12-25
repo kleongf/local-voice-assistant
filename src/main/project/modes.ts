@@ -19,4 +19,8 @@ export const MODE_PROMPTS: Record<WorkMode, string> = {
 export const MAX_PROJECT_ROUNDS = 15;
 export const MAX_SAME_CALLS = 3;
 
+/** For a chat that began without a project, and may have said that it cannot do this. */
+export const NEW_PROJECT =
+  "[This chat now works in a project folder. You can search, read, and change its files, and run commands, even if you said earlier that you can't.]";
+
 export const UNDONE = "[The user undid the file changes of your last answer.]";

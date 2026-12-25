@@ -305,6 +305,17 @@ function main(): void {
     if (!store.getWorkspace(text(id))) throw new Error("That workspace no longer exists.");
     return id as string;
   };
+  const pickFolder = async (): Promise<string | null> => {
+    const { filePaths } = await dialog.showOpenDialog(window!, {
+      message: "Choose the folder of your project.",
+      buttonLabel: "Choose",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    const folder = filePaths[0];
+    if (!folder) return null;
+    projects.check(folder);
+    return folder;
+  };
   const handlers: Handlers = {
     getSettings: () => settings.current,
     changeSettings: (changes) => {
@@ -355,16 +366,16 @@ function main(): void {
     },
     chooseFolder: async (id) => {
       const workspaceId = text(id);
-      const { filePaths } = await dialog.showOpenDialog(window!, {
-        message: "Choose the project this workspace works on.",
-        buttonLabel: "Choose",
-        properties: ["openDirectory", "createDirectory"],
-      });
-      const folder = filePaths[0];
+      const folder = await pickFolder();
       if (!folder) return;
-      projects.check(folder);
       store.setFolder(workspaceId, folder);
       assistant.workspacesChanged();
+    },
+    workInFolder: async (id, workspaceId) => {
+      const chatId = id === null ? null : text(id);
+      const current = workspace(workspaceId);
+      const folder = await pickFolder();
+      return folder && assistant.workIn(folder, chatId, current);
     },
     removeFolder: (id) => {
       store.setFolder(text(id), null);
