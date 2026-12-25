@@ -5,6 +5,7 @@ import { estimateTokens } from "../llm";
 import type { ToolCall } from "../tools";
 import { mayOpen, parseAddress } from "./addresses";
 import { cleanForPrompt, cleanLine } from "./clean";
+import { markPast } from "./dates";
 import { type Download, download } from "./download";
 import { WebError } from "./error";
 import { excerptOf } from "./excerpt";
@@ -132,7 +133,9 @@ export class WebAnswer {
     const found = await searchWeb(web.query, { fetch, url: searchUrl, signal: this.signal });
     web.results = found.map(({ title, url }) => ({ title, url }));
     if (!found.length) return "Nothing was found. Try other words.";
-    const list = found.map(({ title, url, about }) => `- ${title}\n  ${url}\n  ${about}`);
+    const list = found.map(
+      ({ title, url, about }) => `- ${markPast(title)}\n  ${url}\n  ${markPast(about)}`,
+    );
     return `Search results:\n${list.join("\n")}\n${REMINDER}\n${asOfToday()}`;
   }
 
@@ -160,7 +163,7 @@ export class WebAnswer {
     web.part = !whole;
     const kind = whole ? "" : ", only the parts that fit best";
     const date = published(page.published);
-    return `Page “${web.title}”, ${page.url}${date}${kind}:\n\n${text}\n\n${REMINDER}\n${asOfToday()}`;
+    return `Page “${web.title}”, ${page.url}${date}${kind}:\n\n${markPast(text)}\n\n${REMINDER}\n${asOfToday()}`;
   }
 
   private async load(address: URL): Promise<PageText & { url: string }> {
@@ -186,8 +189,8 @@ export class WebAnswer {
 
 /** Said again after everything it reads, because the model soon forgets it. */
 const asOfToday = () =>
-  `[${todayLine()} This text can be out of date. Something with an earlier date is past, not next, ` +
-  "and there can be a newer version than the one named here.]";
+  `[${todayLine()} This text can be out of date. Dates marked [past] are over. If the user asks what is next, find a later one, and search again if you have none. Do not write [past] in your answer. ` +
+  "There can also be a newer version than the one named here.]";
 
 /** Such as ", published June 30, 2026, 177 days ago". Empty if the page does not say. */
 export function published(date: string | undefined, now = Date.now()): string {

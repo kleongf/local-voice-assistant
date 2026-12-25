@@ -240,7 +240,7 @@ Not built yet: shortening old results within a long answer, internet access for 
 The model can search the web with `web_search` and read a page with `read_page`, in every chat and project. The code is in `src/main/web/`.
 
 - **Searches go to DuckDuckGo,** on its plain page for browsers without JavaScript. It needs no account or key, and says that it does not keep a search history. It is not an official interface, so it can change, or refuse searches for a while if there are many. The chat then says so. Another service needs only a replacement for `searchWeb` in `search.ts`.
-- **The model is told today's date,** at the end of the system prompt and with the search results. Without it, it looked for last year's versions, and called a past eclipse the next one. When the day changes, the model reads an open chat once more.
+- **The model is told today's date,** at the end of the system prompt and with the search results. Without it, it looked for last year's versions, and called a past eclipse the next one. Dates of the last year that are over are marked, because pages written before then still call them "next". When the day changes, the model reads an open chat once more.
 - **What leaves the Mac is on screen.** Each search shows the words that were sent, and each page its address. The websites that are read see the Mac's internet address, as with any browser, but no cookies.
 - **The "Web" button** under the text box turns it off, and stays as it was left. The tools stay in the prompt, so that the model need not reread the chat. Instead, a note in front of the message says that they are off, and the app refuses them.
 - **Pages are cut down to what matters.** `defuddle` takes the main text out of a page, in a thread of its own. Of a long page, the model gets the start and the passages that best match what it is looking for (`minisearch`), up to about 1,500 tokens. One answer can read about 4,500 tokens from the web, in at most 5 searches and pages. After that, it is told to answer. PDFs work too. Pages that only appear with JavaScript do not.
@@ -331,6 +331,7 @@ src/
       addresses.ts   which pages may be opened
       download.ts    get a page, but not from a private network
       read-page.ts, read-html.ts  the text of a page
+      dates.ts       mark dates that are over
       excerpt.ts     the parts that fit the question
       clean.ts       take away what the model would misread
     passages.ts      cut texts into passages, pick words to search for

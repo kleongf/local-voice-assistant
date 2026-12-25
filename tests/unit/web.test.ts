@@ -3,6 +3,7 @@ import type { Message } from "@shared/types";
 import { mayOpen, parseAddress } from "../../src/main/web/addresses";
 import { todayLine } from "../../src/main/context";
 import { cleanForPrompt } from "../../src/main/web/clean";
+import { markPast } from "../../src/main/web/dates";
 import { download } from "../../src/main/web/download";
 import { excerptOf } from "../../src/main/web/excerpt";
 import { decodeHtml, readHtml } from "../../src/main/web/read-html";
@@ -85,6 +86,18 @@ test("the model is told how old a page is", async () => {
   const now = Date.parse("2026-12-24T12:00:00Z");
   expect(published(page.published, now)).toBe(", published June 30, 2026, 177 days ago");
   expect(published("someday", now)).toBe("");
+});
+
+test("dates of the last year that are over are marked", () => {
+  const mark = (text: string) => markPast(text, new Date(2026, 11, 24, 20));
+  expect(mark("Next: August 12, 2026, or 12 Aug 2026")).toBe(
+    "Next: August 12, 2026 [past], or 12 Aug 2026 [past]",
+  );
+  expect(mark("out 2026-12-17T10")).toBe("out 2026-12-17T10");
+  expect(mark("out 2026-12-17.")).toBe("out 2026-12-17 [past].");
+  for (const kept of ["August 2, 2027", "December 24, 2026", "August 30, 1905", "maybe 3, 2026"]) {
+    expect(mark(kept)).toBe(kept);
+  }
 });
 
 describe("downloading", () => {
