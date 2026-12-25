@@ -119,7 +119,7 @@ function makeFace(
 
 function robot(): Character {
   const { root, body, head, arms, apply } = skeleton({ x: 0.47, y: 0.86 }, 1.06);
-  const shell = matte("#cdd6e6", 0.32);
+  const shell = matte("#dbe3f0", 0.32);
   const joint = matte("#c5cbd6", 0.5);
   const paint = matte("#ffffff", 0.35);
   const screen = matte("#12151d", 0.18);

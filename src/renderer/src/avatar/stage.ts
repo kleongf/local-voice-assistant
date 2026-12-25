@@ -1,20 +1,18 @@
 import type { AvatarId } from "@shared/settings";
 import {
-  AmbientLight,
   CanvasTexture,
   Color,
   DirectionalLight,
   Group,
+  HemisphereLight,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
   PlaneGeometry,
-  PMREMGenerator,
   Scene,
   SphereGeometry,
   WebGLRenderer,
 } from "three";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { BUILDERS, type Character } from "./characters";
 import type { Mood } from "./mood";
 import {
@@ -81,15 +79,12 @@ export class Stage {
     this.canvas.setAttribute("aria-hidden", "true");
     this.canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
 
-    const generator = new PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.scene.environment = generator.fromScene(room, 0.04).texture;
-    this.scene.environmentIntensity = 0.55;
-    room.dispose();
-    generator.dispose();
-    const sun = new DirectionalLight("#ffffff", 1.6);
+    // Two plain lights. Reflections would look a little richer, but preparing
+    // them holds up the window while it opens.
+    const sun = new DirectionalLight("#ffffff", 2.1);
     sun.position.set(-2, 4, 5);
-    this.scene.add(sun, new AmbientLight("#ffffff", 0.35), this.turntable);
+    const sky = new HemisphereLight("#ffffff", "#8f96a8", 2.1);
+    this.scene.add(sun, sky, this.turntable);
 
     for (const place of [0, 1, 2]) {
       const dot = new Mesh(
@@ -181,7 +176,6 @@ export class Stage {
     this.resizes.disconnect();
     this.themes.disconnect();
     free(this.scene);
-    this.scene.environment?.dispose();
     this.renderer.dispose();
     // Otherwise the memory stays in use until the garbage collector runs.
     this.renderer.forceContextLoss();
