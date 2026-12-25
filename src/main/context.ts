@@ -25,16 +25,26 @@ function wrap(name: string, text: string, excerpts = false): string {
 const basePrompt = (workspace: Workspace | null) =>
   workspace?.folder ? PROJECT_PROMPT : SYSTEM_PROMPT;
 
+/**
+ * The model would otherwise take its newest reading for the present. Once a day,
+ * this makes it read an open chat again. It comes last, so that it changes the
+ * start of the prompt as late as possible.
+ */
+export function todayLine(now = new Date()): string {
+  const today = now.toLocaleDateString("en-US", { dateStyle: "full" });
+  return `Today is ${today}. What you learned in training is older, so “latest” and “next” mean as of today.`;
+}
+
 /** A chat works on a project, or makes files of its own, but not both. */
 const toolsFor = (workspace: Workspace | null) => (workspace?.folder ? PROJECT_TOOLS : TOOLS);
 
 /**
  * The instructions every chat starts with. A workspace adds its own, and as
  * many of its files as are short enough. This stays the same from one question
- * to the next, so the model only has to read it once.
+ * to the next on the same day, so the model only has to read it once.
  */
 export function buildSystemPrompt(store: ChatStore, workspace: Workspace | null): string {
-  if (!workspace) return SYSTEM_PROMPT;
+  if (!workspace) return `${SYSTEM_PROMPT}\n\n${todayLine()}`;
   const parts = [basePrompt(workspace)];
   const instructions = workspace.instructions.trim();
   if (instructions) {
@@ -55,6 +65,7 @@ export function buildSystemPrompt(store: ChatStore, workspace: Workspace | null)
         "Excerpts that match a question come with it. If they do not hold the answer, say so.",
     );
   }
+  parts.push(todayLine());
   return parts.join("\n\n");
 }
 
@@ -105,7 +116,7 @@ export function contextUse(
   const { system, earlier } = prompted;
   const { messages, kept } = buildPrompt(system, history, HISTORY_TOKENS, earlier, prompted.tools);
   const tools = estimateTokens(JSON.stringify(prompted.tools));
-  const base = estimateTokens(basePrompt(prompted.workspace));
+  const base = estimateTokens(`${basePrompt(prompted.workspace)}\n\n${todayLine()}`);
   const used = promptTokens(messages) + tools;
   const instructions = base + tools;
   const workspace = estimateTokens(system) - base;

@@ -21,10 +21,9 @@ import {
   SAVE_EVERY_MS,
   SHOW_EVERY_MS,
   SHOW_READING_FROM_TOKENS,
-  SYSTEM_PROMPT,
 } from "./config";
 import { type CompactPlan, planCompacting, summaryFrom } from "./compact";
-import { filesForQuestion, promptedBy } from "./context";
+import { buildSystemPrompt, filesForQuestion, promptedBy } from "./context";
 import type { ChatStore } from "./db";
 import {
   type AnswerEvents,
@@ -729,7 +728,10 @@ export class Assistant {
   async warmUp(): Promise<void> {
     if (!this.isIdle()) return;
     await this.inBackground(
-      [...buildPrompt(SYSTEM_PROMPT, []).messages, { role: "user", content: "Hi" }],
+      [
+        ...buildPrompt(buildSystemPrompt(this.store, null), []).messages,
+        { role: "user", content: "Hi" },
+      ],
       // Opening the app is not using it.
       { maxTokens: 1, tools: TOOLS, counts: false },
     );

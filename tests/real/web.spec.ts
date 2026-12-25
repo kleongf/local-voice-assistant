@@ -41,15 +41,16 @@ async function ask(text: string, { newChat = true } = {}): Promise<string> {
   return answer;
 }
 
-for (const question of [
-  "What is the newest stable version of Electron?",
-  "Look up when the next total solar eclipse is that can be seen from Spain.",
-  "What's in the news today about space?",
-]) {
+/** The right answers change. These hold from late 2026 to August 2027. */
+for (const [question, right] of [
+  ["What is the newest stable version of Electron?", /\b(4[5-9]|5\d)\.\d/],
+  ["Look up when the next total solar eclipse is that can be seen from Spain.", /2027/],
+  ["What's in the news today about space?", /./],
+] as const) {
   test(`looks it up: ${question}`, async () => {
-    await ask(question);
+    const answer = await ask(question);
     expect(await searches().count()).toBeGreaterThan(0);
-    await expect(app.page.getByText("Did not work")).toHaveCount(0);
+    expect(answer).toMatch(right);
   });
 }
 

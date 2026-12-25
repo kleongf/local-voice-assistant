@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Message } from "@shared/types";
 import { mayOpen, parseAddress } from "../../src/main/web/addresses";
+import { todayLine } from "../../src/main/context";
 import { cleanForPrompt } from "../../src/main/web/clean";
 import { download } from "../../src/main/web/download";
 import { excerptOf } from "../../src/main/web/excerpt";
@@ -70,6 +71,10 @@ describe("which pages may be opened", () => {
     expect(parseAddress("file:///etc/passwd")).toBeNull();
     expect(parseAddress("https://me:pass@example.com/")).toBeNull();
   });
+});
+
+test("the model is told the date", () => {
+  expect(todayLine(new Date(2026, 11, 24))).toMatch(/^Today is Thursday, December 24, 2026\./);
 });
 
 describe("downloading", () => {

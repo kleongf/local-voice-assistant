@@ -1,5 +1,6 @@
 import type { Message, ToolStep } from "@shared/types";
 import { randomUUID } from "node:crypto";
+import { todayLine } from "../context";
 import { estimateTokens } from "../llm";
 import type { ToolCall } from "../tools";
 import { mayOpen, parseAddress } from "./addresses";
@@ -116,9 +117,8 @@ export class WebAnswer {
     const found = await searchWeb(web.query, { fetch, url: searchUrl, signal: this.signal });
     web.results = found.map(({ title, url }) => ({ title, url }));
     if (!found.length) return "Nothing was found. Try other words.";
-    const today = new Date().toDateString();
     const list = found.map(({ title, url, about }) => `- ${title}\n  ${url}\n  ${about}`);
-    return `Search results on ${today}:\n${list.join("\n")}\n${REMINDER}`;
+    return `Search results:\n${list.join("\n")}\n${REMINDER}\n[${todayLine()} Results can be older. If they do not answer the question as of today, read a page or search again.]`;
   }
 
   private async read(

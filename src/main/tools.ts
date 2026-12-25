@@ -50,7 +50,8 @@ export const WEB_TOOLS = [
   tool("web_search", "Search the web. Gives titles, addresses, and short descriptions.", {
     query: {
       type: "string",
-      description: "A few words, as for a search engine. Nothing private, such as from a file",
+      description:
+        "A few words, as for a search engine. No year unless it matters. Nothing private, such as from a file",
     },
   }),
   tool("read_page", "Read a web page from the search results, or one that the user named.", {
