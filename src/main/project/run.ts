@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -33,6 +33,51 @@ function programFolders(path: string): string[] {
   );
 }
 
+interface GitSettings {
+  env: Record<string, string>;
+  /** The user's own list of files that Git ignores everywhere. */
+  ignore: string;
+}
+
+function gitSetting(...args: string[]): Promise<string> {
+  return new Promise((resolve) => {
+    // It fails if the setting is not there, or if there is no Git.
+    execFile("git", ["config", "--global", ...args], (error, stdout) =>
+      resolve(error ? "" : stdout.trim()),
+    );
+  });
+}
+
+/**
+ * Git stops if it may not read the user's settings, and those can hold
+ * passwords. So it gets only the few that a commit needs.
+ */
+async function gitSettings(): Promise<GitSettings> {
+  const [name, email, ignore] = await Promise.all([
+    gitSetting("user.name"),
+    gitSetting("user.email"),
+    gitSetting("--path", "core.excludesFile"),
+  ]);
+  const settings: [string, string][] = [
+    ["core.excludesFile", ignore || join(homedir(), ".config/git/ignore")],
+    ...(name ? [["user.name", name] as [string, string]] : []),
+    ...(email ? [["user.email", email] as [string, string]] : []),
+  ];
+  return {
+    ignore: settings[0]![1],
+    env: {
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_COUNT: String(settings.length),
+      ...Object.fromEntries(
+        settings.flatMap(([key, value], index) => [
+          [`GIT_CONFIG_KEY_${index}`, key],
+          [`GIT_CONFIG_VALUE_${index}`, value],
+        ]),
+      ),
+    },
+  };
+}
+
 let started: Promise<void> | null = null;
 
 /** Commands get no network at all until the user can be asked about it. */
@@ -55,7 +100,7 @@ export async function runCommand(
   { signal, onOutput }: { signal?: AbortSignal; onOutput?: (text: string) => void } = {},
 ): Promise<CommandResult> {
   signal?.throwIfAborted();
-  await startSandbox();
+  const [git] = await Promise.all([gitSettings(), startSandbox()]);
   const env = Object.fromEntries(
     PASSED_ON.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])),
   );
@@ -65,7 +110,7 @@ export async function runCommand(
     {
       filesystem: {
         denyRead: [homedir()],
-        allowRead: [folder, ...programFolders(env.PATH ?? "")],
+        allowRead: [folder, git.ignore, ...programFolders(env.PATH ?? "")],
         allowWrite: [folder, tmpdir()],
         // Git runs what is in these, later and outside the sandbox.
         denyWrite: [join(folder, ".git/hooks"), join(folder, ".git/config")],
@@ -79,7 +124,7 @@ export async function runCommand(
     const child = spawn("/bin/bash", ["-c", wrapped], {
       cwd: folder,
       detached: true,
-      env: { ...env, CI: "1", NO_COLOR: "1", GIT_PAGER: "cat", PAGER: "cat" },
+      env: { ...env, ...git.env, CI: "1", NO_COLOR: "1", GIT_PAGER: "cat", PAGER: "cat" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";

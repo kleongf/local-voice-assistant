@@ -30,6 +30,13 @@ test("Node and Git work", async () => {
   expect({ output, exitCode }).toMatchObject({ exitCode: 0 });
   expect(output).toMatch(/^v\d+.*\ngit version/);
 });
+test("a commit can be made, and Git has nothing to complain about", async () => {
+  const command =
+    "git init -q repo && cd repo && echo x > a.txt && git add a.txt && git status --short && " +
+    "git -c user.name=Test -c user.email=test@localhost commit -q -m First && git log --format=%s";
+  const { output, exitCode } = await runCommand(command, folder);
+  expect({ output, exitCode }).toEqual({ output: "A  a.txt\nFirst", exitCode: 0 });
+});
 test("the home folder cannot be read", async () => {
   const { output } = await runCommand(`cat ${outside}; ls -a ${homedir()}`, folder);
   expect(output).not.toContain("hunter2");
