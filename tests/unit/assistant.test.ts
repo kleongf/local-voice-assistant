@@ -19,7 +19,7 @@ import { Projects } from "../../src/main/project/projects";
 import { ChatStore } from "../../src/main/db";
 import type { AnswerEvents, PromptMessage } from "../../src/main/llm";
 import * as llm from "../../src/main/llm";
-import { MAKE_FILE, type ToolCall, TOOLS, withoutHeredoc } from "../../src/main/tools";
+import { MAKE_FILE, type ToolCall, withoutHeredoc } from "../../src/main/tools";
 
 /** One request to the pretend model, answered by the test. */
 interface Call {
@@ -278,10 +278,9 @@ describe("Assistant", () => {
     assistant.send(null, say("Save a summary PDF as an artifact"), file);
     await call(0);
     const { tools } = vi.mocked(llm.streamAnswer).mock.calls[0]![2];
-    expect(tools).toBe(TOOLS);
-    const { description } = TOOLS.map((tool) => tool.function).find(
-      ({ name }) => name === "write_file",
-    )!;
+    const { description } = (tools as { function: { name: string; description: string } }[])
+      .map((tool) => tool.function)
+      .find(({ name }) => name === "write_file")!;
     expect(description).toMatch(/^Make an artifact: .* link/);
     expect(description).toMatch(/PDF or Word file, so make a \.md file instead/);
   });
