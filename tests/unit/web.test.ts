@@ -7,6 +7,7 @@ import { download } from "../../src/main/web/download";
 import { excerptOf } from "../../src/main/web/excerpt";
 import { decodeHtml, readHtml } from "../../src/main/web/read-html";
 import { searchWeb } from "../../src/main/web/search";
+import { published } from "../../src/main/web/tools";
 import { startPretendWeb } from "../fakes/web";
 
 let web: Awaited<ReturnType<typeof startPretendWeb>>;
@@ -75,6 +76,15 @@ describe("which pages may be opened", () => {
 
 test("the model is told the date", () => {
   expect(todayLine(new Date(2026, 11, 24))).toMatch(/^Today is Thursday, December 24, 2026\./);
+});
+
+test("the model is told how old a page is", async () => {
+  const html = `<title>T</title><meta property="article:published_time" content="2026-06-30T12:00:00Z">
+    <article><p>Version 43 is here, with many changes and a few words more.</p></article>`;
+  const page = await readHtml(html, "https://example.com/");
+  const now = Date.parse("2026-12-24T12:00:00Z");
+  expect(published(page.published, now)).toBe(", published June 30, 2026, 177 days ago");
+  expect(published("someday", now)).toBe("");
 });
 
 describe("downloading", () => {

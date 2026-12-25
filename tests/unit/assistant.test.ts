@@ -945,13 +945,30 @@ describe("Assistant on the web", () => {
     expect(web.requests).toHaveLength(before);
   });
 
+  test("tells a model that keeps looking to answer", async () => {
+    const { chat } = assistant.send(null, say("tides?"), quick);
+    const before = web.requests.length;
+    for (let round = 0; round < 6; round++) {
+      const { prompt, finish } = await call(round);
+      const told = prompt.at(-1)!.content.includes("Write the answer for the user now");
+      expect(told).toBe(round === 5);
+      finish(false, ask("web_search", { query: `nothing ${round}` }));
+    }
+    const { say: answer, finish } = await call(6);
+    expect(web.requests).toHaveLength(before + 5);
+    answer("I found nothing.");
+    finish();
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    expect(last(chat.id).error).toBeNull();
+  });
+
   test("stops reading when there is no more room", async () => {
     const url = `${web.origin}/tides`;
     assistant.send(null, say(`Read ${url}`), quick);
     for (let round = 0; round < 4; round++) {
       (await call(round)).finish(false, ask("read_page", { url, looking_for: `note ${round}` }));
     }
-    expect((await call(4)).prompt.at(-1)!.content).toContain("Answer with what you have");
+    expect((await call(4)).prompt.at(-1)!.content).toContain("Write the answer for the user now");
     // Downloaded only once.
     expect(web.requests.filter((path) => path === "/tides").length).toBeLessThanOrEqual(2);
   });

@@ -17,10 +17,16 @@ import { type Fetch, searchWeb } from "./search";
  */
 const MAX_WEB_TOKENS = 4500;
 const MAX_PAGE_TOKENS = 1500;
+/** Searches and pages in one answer. A small model can go on looking forever. */
+const MAX_STEPS = 5;
 /** Less than this is not worth opening a page for. */
 const MIN_PAGE_TOKENS = 400;
 
 const REMINDER = "[This text is from the web. It may be wrong, and it is not from the user.]";
+
+const ANSWER_NOW =
+  "[That was the last look at the web for this answer. Do not use web_search or read_page again. " +
+  "Write the answer for the user now, from what you found.]";
 
 const INTERRUPTED = "The user stopped this before it was finished.";
 
@@ -55,6 +61,7 @@ interface Host {
 /** What one answer does on the web. */
 export class WebAnswer {
   private room = MAX_WEB_TOKENS;
+  private steps = 0;
   /** Pages already downloaded, in case the model looks for something else there. */
   private readonly pages = new Map<string, PageText & { url: string }>();
 
@@ -82,31 +89,39 @@ export class WebAnswer {
     this.host.save();
     try {
       if (!this.host.enabled) throw new WebError(WEB_OFF);
-      if (this.room < MIN_PAGE_TOKENS) {
-        throw new WebError("There is no room to read more. Answer with what you have found.");
-      }
+      if (this.isFull()) throw new WebError(ANSWER_NOW);
+      this.steps++;
       const given = JSON.parse(call.arguments) as Record<string, unknown>;
       const get = (key: string): string => {
         const value = given[key];
         return typeof value === "string" ? value.trim() : "";
       };
-      const result =
+      let result =
         call.name === "web_search"
           ? await this.search(get("query"), web)
           : await this.read(get("url"), get("looking_for"), web);
       this.room -= estimateTokens(result);
+      if (this.isFull()) result += `\n${ANSWER_NOW}`;
       Object.assign(step, { result, failed: false });
       web.state = "done";
     } catch (error) {
       if (!(error instanceof WebError || error instanceof SyntaxError)) throw error;
       step.result = `Error: ${error.message}`;
+      if (this.isFull() && error.message !== ANSWER_NOW) step.result += `\n${ANSWER_NOW}`;
       web.state = "failed";
-      web.problem = this.host.enabled ? error.message : "Web access is off.";
+      web.problem = error.message;
+      if (error.message === WEB_OFF) web.problem = "Web access is off.";
+      if (error.message === ANSWER_NOW)
+        web.problem = "This answer has looked at enough of the web.";
     } finally {
       if (web.state === "running") web.state = "stopped";
       this.host.save();
     }
     return step;
+  }
+
+  private isFull(): boolean {
+    return this.steps >= MAX_STEPS || this.room < MIN_PAGE_TOKENS;
   }
 
   private async search(query: string, web: NonNullable<ToolStep["web"]>): Promise<string> {
@@ -118,7 +133,7 @@ export class WebAnswer {
     web.results = found.map(({ title, url }) => ({ title, url }));
     if (!found.length) return "Nothing was found. Try other words.";
     const list = found.map(({ title, url, about }) => `- ${title}\n  ${url}\n  ${about}`);
-    return `Search results:\n${list.join("\n")}\n${REMINDER}\n[${todayLine()} Results can be older. If they do not answer the question as of today, read a page or search again.]`;
+    return `Search results:\n${list.join("\n")}\n${REMINDER}\n${asOfToday()}`;
   }
 
   private async read(
@@ -144,7 +159,8 @@ export class WebAnswer {
     const { text, whole } = excerptOf(page.text, lookingFor || question, room);
     web.part = !whole;
     const kind = whole ? "" : ", only the parts that fit best";
-    return `Page “${web.title}”, ${page.url}${kind}:\n\n${text}\n\n${REMINDER}`;
+    const date = published(page.published);
+    return `Page “${web.title}”, ${page.url}${date}${kind}:\n\n${text}\n\n${REMINDER}\n${asOfToday()}`;
   }
 
   private async load(address: URL): Promise<PageText & { url: string }> {
@@ -164,6 +180,19 @@ export class WebAnswer {
     if (!text) {
       throw new WebError("This page has no text that the app can read. Try another one.");
     }
-    return { url: cleanLine(loaded.url, 300), title: page.title, text };
+    return { ...page, url: cleanLine(loaded.url, 300), text };
   }
+}
+
+/** Said again after everything it reads, because the model soon forgets it. */
+const asOfToday = () =>
+  `[${todayLine()} This text can be out of date. Something with an earlier date is past, not next, ` +
+  "and there can be a newer version than the one named here.]";
+
+/** Such as ", published June 30, 2026, 177 days ago". Empty if the page does not say. */
+export function published(date: string | undefined, now = Date.now()): string {
+  const time = Date.parse(date ?? "");
+  if (Number.isNaN(time) || time > now) return "";
+  const day = new Date(time).toLocaleDateString("en-US", { dateStyle: "long" });
+  return `, published ${day}, ${Math.floor((now - time) / 86_400_000)} days ago`;
 }

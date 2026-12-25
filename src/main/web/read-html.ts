@@ -4,18 +4,20 @@ import { parseHTML } from "linkedom";
 export interface PageText {
   title: string;
   text: string;
+  /** When it was published, if the page says so. */
+  published?: string;
 }
 
 /** The main text of a web page as Markdown, without its menus and adverts. */
 export async function readHtml(html: string, url: string): Promise<PageText> {
   const { document } = parseHTML(html);
-  const { title, content } = await Defuddle(document, url, {
+  const { title, content, published } = await Defuddle(document, url, {
     markdown: true,
     removeImages: true,
     // It would ask other websites when a page is empty.
     useAsync: false,
   });
-  return { title: title || document.title || "", text: withoutLinks(content) };
+  return { title: title || document.title || "", text: withoutLinks(content), published };
 }
 
 /** Addresses are long, and the model may not open them anyway. */

@@ -8,7 +8,7 @@ import { WebError } from "./error";
 export const SEARCH_URL = "https://html.duckduckgo.com/html/";
 
 const TIME_LIMIT_MS = 15_000;
-const MAX_RESULTS = 6;
+const MAX_RESULTS = 8;
 
 export interface FoundPage extends WebResult {
   about: string;
@@ -60,7 +60,7 @@ export function readResults(html: string): FoundPage[] {
     found.set(address.href, {
       title: cleanLine(link!.textContent, 100),
       url: address.href,
-      about: cleanLine(result.querySelector(".result__snippet")?.textContent ?? "", 240),
+      about: cleanLine(result.querySelector(".result__snippet")?.textContent ?? "", 200),
     });
     if (found.size === MAX_RESULTS) break;
   }

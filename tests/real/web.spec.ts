@@ -51,6 +51,7 @@ for (const [question, right] of [
     const answer = await ask(question);
     expect(await searches().count()).toBeGreaterThan(0);
     expect(answer).toMatch(right);
+    await expect(app.page.getByRole("alert")).toHaveCount(0);
   });
 }
 

@@ -243,7 +243,7 @@ The model can search the web with `web_search` and read a page with `read_page`,
 - **The model is told today's date,** at the end of the system prompt and with the search results. Without it, it looked for last year's versions, and called a past eclipse the next one. When the day changes, the model reads an open chat once more.
 - **What leaves the Mac is on screen.** Each search shows the words that were sent, and each page its address. The websites that are read see the Mac's internet address, as with any browser, but no cookies.
 - **The "Web" button** under the text box turns it off, and stays as it was left. The tools stay in the prompt, so that the model need not reread the chat. Instead, a note in front of the message says that they are off, and the app refuses them.
-- **Pages are cut down to what matters.** `defuddle` takes the main text out of a page, in a thread of its own. Of a long page, the model gets the start and the passages that best match what it is looking for (`minisearch`), up to about 1,500 tokens. One answer can read about 4,500 tokens from the web. PDFs work too. Pages that only appear with JavaScript do not.
+- **Pages are cut down to what matters.** `defuddle` takes the main text out of a page, in a thread of its own. Of a long page, the model gets the start and the passages that best match what it is looking for (`minisearch`), up to about 1,500 tokens. One answer can read about 4,500 tokens from the web, in at most 5 searches and pages. After that, it is told to answer. PDFs work too. Pages that only appear with JavaScript do not.
 
 A page can hold text that is written to mislead the model, and a small model may follow it. So the app does not rely on the model here:
 
