@@ -12,6 +12,10 @@ test("a file is made, shown beside the chat, and updated where it is open", asyn
   await expect(shown().getByRole("heading", { name: "Trip notes" })).toBeVisible();
   await expect(shown().locator(".katex")).toHaveCount(1);
 
+  const items = shown().getByRole("listitem");
+  await expect(items.first()).toHaveCSS("list-style-type", "disc");
+  await expect(items.last()).toHaveCSS("list-style-type", "none");
+
   // The same link on its own, as in a browser.
   const url = await app.page.locator('iframe[title="notes.md"]').getAttribute("src");
   const opened = app.electron.waitForEvent("window");

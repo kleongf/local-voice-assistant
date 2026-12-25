@@ -9,8 +9,6 @@ import { App } from "../app/app";
 let folder: string;
 let app: App;
 
-test.describe.configure({ mode: "serial" });
-
 test.beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "assistant-real-"));
   app = new App(folder);
@@ -51,7 +49,7 @@ async function file(): Promise<{ name: string; content: string }> {
 
 test("a document is made, and then changed", async () => {
   await ask("Make me a short packing checklist for a weekend hike as a document.");
-  await expect(cards()).not.toHaveCount(0);
+  expect(await cards().count()).toBeGreaterThan(0);
   const before = await file();
   await ask("Add sunscreen SPF 50 to the checklist.");
   const after = await file();
@@ -60,21 +58,29 @@ test("a document is made, and then changed", async () => {
   await app.page.screenshot({ path: "test-results/real-document.png" });
 });
 
+test("a script is saved when a file is asked for", async () => {
+  await newChat();
+  await ask("Save a Python script as a file that renames all .jpeg files in a folder to .jpg.");
+  expect(await cards().count()).toBeGreaterThan(0);
+  expect((await file()).name).toMatch(/\.py$/);
+});
+
 test("a web page is made", async () => {
   await newChat();
   await ask("Build a small web page with a tip calculator.");
-  await expect(cards()).not.toHaveCount(0);
+  expect(await cards().count()).toBeGreaterThan(0);
   expect((await file()).name).toMatch(/\.html$/);
   await app.page.screenshot({ path: "test-results/real-page.png" });
 });
 
-test("ordinary questions are answered in the chat", async () => {
-  for (const question of [
-    "Write a Python function that checks whether a string is a palindrome.",
-    "What is the capital of Australia?",
-  ]) {
+for (const question of [
+  "Write a Python function that checks whether a string is a palindrome.",
+  "Show me how to debounce a search box in JavaScript.",
+  "What is the capital of Australia?",
+]) {
+  test(`stays in the chat: ${question}`, async () => {
     await newChat();
     await ask(question);
-    await expect(cards()).toHaveCount(0);
-  }
-});
+    expect(await cards().count()).toBe(0);
+  });
+}

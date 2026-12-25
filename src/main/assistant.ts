@@ -263,6 +263,9 @@ export class Assistant {
     const saved = store.getMessages(job.chatId).filter(({ id }) => id !== job.message.id);
     const question = saved.at(-1)!;
     const whole = fitsWhole(workspace?.files ?? []);
+    const shared = (workspace?.files ?? [])
+      .filter(({ id }) => whole.has(id))
+      .map(({ name }): FileUse => ({ name, part: false }));
     const others = [
       ...saved.slice(0, -1).flatMap(({ files }) => files),
       ...(workspace?.files ?? []).filter(({ id }) => !whole.has(id)),
@@ -288,7 +291,7 @@ export class Assistant {
       });
       newest.content = files.context ? `${files.context}\n\n${question.content}` : question.content;
       store.saveContext(question.id, files.context);
-      sources = files.uses;
+      sources = [...shared, ...files.uses];
       prompt = buildPrompt(system, history, HISTORY_TOKENS, made);
       if (prompt.messages.length === before) break;
     }

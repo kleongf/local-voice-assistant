@@ -88,6 +88,10 @@ body,
 .answer > :first-child > :first-child {
   margin-top: 0;
 }
+/* A checkbox takes the place of the bullet. */
+.answer li:has(> input[type="checkbox"], > p > input[type="checkbox"]) {
+  list-style: none;
+}
 .answer .katex-display {
   overflow-x: auto;
   overflow-y: hidden;

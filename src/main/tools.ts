@@ -36,6 +36,7 @@ export const TOOLS = [
   tool(
     "write_file",
     "Create a file the user can open, or replace all of an existing one. " +
+      "Only for a document, web page, or file the user asked for, not for code in an answer. " +
       "Markdown is shown formatted, and HTML is shown as a working web page. " +
       "Put all CSS and JavaScript inside the HTML file, because it cannot load anything from the internet.",
     { name: file, content: { type: "string", description: "The whole file" } },

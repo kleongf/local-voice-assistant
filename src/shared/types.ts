@@ -74,7 +74,7 @@ export interface Message {
   content: string;
   /** Sent along with the message. */
   files: FileInfo[];
-  /** For an answer, the files that the model was given for it. */
+  /** For an answer, the files that the model could read, whole or in part. */
   sources: FileUse[];
   /** The model's reasoning, shown in a section that folds away. */
   thinking: string;

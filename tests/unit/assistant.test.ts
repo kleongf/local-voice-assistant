@@ -233,6 +233,7 @@ describe("Assistant", () => {
     expect(system).toContain('<file name="crew.txt">\nThe captain is Ada.\n</file>');
     expect(system).toContain("too long to include: “log.txt”");
     expect(system).not.toContain(store.getFileText(long.id).trim());
+    expect(last(inside.id).sources).toEqual([{ name: "crew.txt", part: false }]);
     assistant.stop(inside.id);
 
     assistant.send(null, say("Who leads?"), quick);

@@ -9,7 +9,7 @@ from pathlib import Path
 import common
 
 TOKEN = os.environ["ASSISTANT_TOKEN"]
-NOTES = "# Trip notes\n\n- Pack the tent\n- Walk $3 \\times 5$ km\n"
+NOTES = "# Trip notes\n\n- Pack the tent\n- [ ] Walk $3 \\times 5$ km\n"
 PAGE = """<!doctype html><button onclick="n.textContent = 'Clicked 1'">Count</button>
 <p id="n"></p><p id="log"></p>
 <button onclick="location.href = 'https://example.com/?secret'">Leave</button><script>
