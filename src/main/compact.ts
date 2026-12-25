@@ -22,6 +22,7 @@ const REQUEST = `Summarize this whole conversation for yourself, because you wil
 - Write at most 250 words, as short bullet points, and nothing else.
 - Keep what the user wants and prefers, what was decided, and every name, number, and fact that may matter later.
 - Quote short pieces of code that are still being worked on, and name the files.
+- Write down only what was said. Do not add patterns, guesses, or conclusions of your own.
 - Say what is still open.
 - If you were given an earlier summary, carry over what still matters.
 - Do not use any tools.`;

@@ -24,6 +24,7 @@ import { type CompactPlan, planCompacting, summaryFrom } from "./compact";
 import { filesForQuestion, promptedBy } from "./context";
 import type { ChatStore } from "./db";
 import {
+  type AnswerEvents,
   buildPrompt,
   type ChatServer,
   cleanTitle,
@@ -65,6 +66,8 @@ export class Assistant {
   private toCompact: string | null = null;
   /** The chat that is being compacted right now. */
   compacting: string | null = null;
+  /** The chat that is being read again, now that it is shorter. */
+  private rereading: string | null = null;
 
   constructor(
     private readonly store: ChatStore,
@@ -100,14 +103,16 @@ export class Assistant {
   private enqueue(chatId: string, options: AnswerOptions): ChatWithMessages {
     const message = this.store.addMessage(chatId, "assistant", "", "waiting");
     this.jobs.push({ chatId, message, options, abort: new AbortController() });
-    // An answer matters more than a title that is still being written.
-    this.background?.abort();
+    // An answer matters more than a title that is still being written. But it
+    // needs what is being read of its own chat, which would be lost.
+    if (this.rereading !== chatId) this.background?.abort();
     this.chatsChanged();
     void this.work();
     return { chat: this.store.getChat(chatId)!, messages: this.store.getMessages(chatId) };
   }
 
   stop(chatId: string): void {
+    if (this.rereading === chatId) this.background?.abort();
     for (const job of this.jobs) if (job.chatId === chatId) job.abort.abort();
     // A waiting job is not being watched yet, so finish it here.
     for (const job of [...this.jobs]) {
@@ -198,7 +203,19 @@ export class Assistant {
       HISTORY_TOKENS,
       earlier,
     );
-    await this.inBackground(messages, { tools: TOOLS, maxTokens: 1, timeout: 60_000 });
+    this.rereading = chatId;
+    await this.inBackground(messages, {
+      tools: TOOLS,
+      maxTokens: 1,
+      timeout: 120_000,
+      onReading: (done, total) => {
+        const next = this.jobs[0];
+        if (next?.chatId !== chatId) return;
+        next.message.reading = done / total;
+        this.events.onMessage({ ...next.message });
+      },
+    });
+    this.rereading = null;
   }
 
   /** Returns true if there is a new summary. */
@@ -265,6 +282,7 @@ export class Assistant {
   /** Returns true if this was a chat's first complete answer. */
   private async answer(job: Job): Promise<boolean> {
     const { message, options, abort } = job;
+    delete message.reading;
     let lastShown = 0;
     let lastSaved = 0;
     try {
@@ -484,7 +502,14 @@ export class Assistant {
       tools,
       timeout = 20_000,
       counts = true,
-    }: { maxTokens: number; tools?: object[]; timeout?: number; counts?: boolean },
+      onReading,
+    }: {
+      maxTokens: number;
+      tools?: object[];
+      timeout?: number;
+      counts?: boolean;
+      onReading?: AnswerEvents["onReading"];
+    },
   ): Promise<string> {
     const abort = (this.background = new AbortController());
     const timer = setTimeout(() => abort.abort(), timeout);
@@ -495,6 +520,7 @@ export class Assistant {
         messages,
         { thinking: false, tools, maxTokens, signal: abort.signal },
         {
+          onReading,
           onDelta: ({ content }) => (text += content),
           onUsage: (used) => counts && this.countUsage(used),
         },

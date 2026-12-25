@@ -171,11 +171,13 @@ A chat that fills up is compacted: the model summarizes it, and from then on rea
 
 - **When.** After an answer, once the chat takes 80% of the 8,000 tokens. The model still remembers the chat then, so it only has to write the summary, and nobody is waiting. A new message interrupts it. If a chat is too long before an answer, it is compacted first, and the chat says so.
 - **What stays.** The newest messages, word for word, up to a quarter of the room, and the last exchange even if it is longer. The summary has at most 700 tokens and goes at the end of the system prompt. The next summary replaces it, and is told to carry over what still matters.
-- **Afterwards** the model reads the shorter chat once in the background, so that the next answer starts quickly.
+- **Afterwards** the model reads the shorter chat once in the background, so that the next answer starts quickly. A question in the same chat waits for that to finish, because the model server only keeps what it has read to the end.
 - **If it fails,** the oldest messages are left out, and a notice says so. The same notice appears in chats that were already longer than the limit before they were first summarized.
 - **The context view,** beside the microphone, shows how full the context is and what fills it, and can compact a chat right away. Its numbers are the app's own estimates, which run high for plain text.
 
-A summary by a 4B model can lose details. Exact numbers and code from far back are better pasted again.
+With the real model on the M2 Air, writing the summary of a chat with two long logs took 7 to 9 seconds, and reading the shorter chat about 23, because its last message alone had about 3,000 tokens. The names from the first message were remembered.
+
+A summary by a 4B model can lose or distort details. Exact numbers and code from far back are better pasted again.
 
 ### Usage
 
