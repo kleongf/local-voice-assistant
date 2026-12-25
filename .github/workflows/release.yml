@@ -1,0 +1,64 @@
+# Builds the app after each merge, for the app's Update button to download.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  # Tries out changes to the build itself, without publishing anything.
+  pull_request:
+    paths:
+      [
+        .github/workflows/release.yml,
+        build/release.sh,
+        electron-builder.yml,
+        src/main/swap.ts,
+        src/main/updates.ts,
+        "tests/packaged/**",
+      ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  # Only the newest version matters.
+  cancel-in-progress: true
+
+jobs:
+  release:
+    # The app only runs on a Mac, and so does the sandbox for its commands.
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      # The app takes this copy of uv along.
+      - uses: astral-sh/setup-uv@v7
+        with: { enable-cache: false }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # Opening windows is slow on a shared machine, so a test may try again.
+      - run: npm run test:app -- --retries 2 --trace off
+      - if: github.event_name == 'pull_request'
+        run: npm run release:try
+        env:
+          # There is no certificate to protect. The app is only sealed.
+          CSC_FOR_PULL_REQUEST: true
+      # To try a change to the build before it is merged.
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: dist/*.zip
+          compression-level: 0
+          retention-days: 1
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: npm run release

@@ -42,6 +42,7 @@ import { Projects } from "./project/projects";
 import { readFileInBackground } from "./read-file";
 import { SettingsFile } from "./settings";
 import { prepare, type SetupPaths } from "./setup";
+import { Updates } from "./updates";
 
 const APP_ORIGIN = "app://assistant";
 const MAX_MESSAGE_LENGTH = 200_000;
@@ -164,7 +165,7 @@ function openInBrowser(url: string): void {
   }
 }
 
-function createWindow(log: (line: string) => void): void {
+function createWindow(log: (line: string) => void, onClosed: () => void): void {
   window = new BrowserWindow({
     width: 1080,
     height: 760,
@@ -188,7 +189,10 @@ function createWindow(log: (line: string) => void): void {
       offscreen: HIDDEN,
     },
   });
-  window.on("closed", () => (window = null));
+  window.on("closed", () => {
+    window = null;
+    onClosed();
+  });
   window.webContents.setWindowOpenHandler(({ url }) => {
     openInBrowser(url);
     return { action: "deny" };
@@ -274,6 +278,20 @@ function main(): void {
     log,
   });
 
+  const updates = new Updates({
+    version: app.getVersion(),
+    program: app.getPath("exe"),
+    packaged: app.isPackaged,
+    folder: join(dataFolder, "updates"),
+    releases: process.env.ASSISTANT_RELEASES,
+    off:
+      app.isPackaged || process.env.ASSISTANT_RELEASES ? null : "Only the packaged app can update.",
+    isBusy: () => preparing || assistant.busy || speech.busy,
+    onChange: (update) => send(EVENTS.update, update),
+    quit: () => app.quit(),
+    log,
+  });
+
   let preparing = false;
   const startModels = async () => {
     if (preparing) return;
@@ -324,7 +342,11 @@ function main(): void {
     changeSettings: (changes) => {
       nativeTheme.themeSource = settings.change(changes).mode;
     },
-    getStatus: status,
+    getStatus: () => {
+      // The window works, so an update that was just installed can stay.
+      updates.started(() => settings.current.checkUpdates);
+      return status();
+    },
     retrySetup: startModels,
     listChats: () => assistant.listChats(),
     searchChats: (query) => store.search(text(query)),
@@ -462,6 +484,11 @@ function main(): void {
       store.addUsage({ speechSeconds: samples.length / SAMPLE_RATE });
       return speech.transcribe(samples);
     },
+    getUpdate: () => updates.current,
+    checkForUpdate: () => updates.check(),
+    installUpdate: () => updates.install(),
+    cancelUpdate: () => updates.cancel(),
+    holdUpdate: (hold) => updates.hold(hold === true),
   };
   for (const [name, handler] of Object.entries(handlers)) {
     ipcMain.handle(name, (event, ...args: unknown[]) => {
@@ -478,6 +505,13 @@ function main(): void {
         role: "appMenu",
         submenu: [
           { role: "about" },
+          {
+            label: "Check for Updates…",
+            click: () => {
+              send(EVENTS.openSettings, null);
+              void updates.check();
+            },
+          },
           { type: "separator" },
           { label: "Settings…", click: () => send(EVENTS.openSettings, null) },
           { type: "separator" },
@@ -504,16 +538,17 @@ function main(): void {
       { role: "windowMenu" },
     ]),
   );
+  const openWindow = () => createWindow(log, () => updates.hold(false));
   // The window lists artifacts by their address, so the port has to be known.
   void artifactServer
     .start()
     .catch((error: unknown) => log(`[artifact server] ${String(error)}`))
-    .then(() => createWindow(log));
+    .then(openWindow);
   void artifacts.sync();
   void startModels();
 
   app.on("activate", () => {
-    if (!window) createWindow(log);
+    if (!window) openWindow();
   });
   app.on("second-instance", () => {
     window?.restore();
@@ -523,6 +558,7 @@ function main(): void {
     if (process.platform !== "darwin") app.quit();
   });
   app.on("will-quit", () => {
+    updates.close();
     assistant.close();
     artifacts.close();
     artifactServer.stop();

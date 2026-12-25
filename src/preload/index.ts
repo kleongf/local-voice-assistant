@@ -23,4 +23,5 @@ contextBridge.exposeInMainWorld("assistant", {
   onContextChanged: listen(EVENTS.context),
   onArtifactsChanged: listen(EVENTS.artifacts),
   onOpenSettings: listen(EVENTS.openSettings),
+  onUpdate: listen(EVENTS.update),
 });

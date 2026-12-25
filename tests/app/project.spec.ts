@@ -71,9 +71,10 @@ test("Auto goes ahead, but stops at a destructive command", async ({ app }, info
   await expect(app.answers.last()).toContainText("You said: hello there");
 
   await app.chat("Pretend title").first().click();
-  if (!(await button(app, "Don’t allow").isVisible())) {
-    await app.chat("Pretend title").last().click();
-  }
+  // Either of the two chats can be the first.
+  await button(app, "Don’t allow")
+    .waitFor({ timeout: 3_000 })
+    .catch(() => app.chat("Pretend title").last().click());
   await button(app, "Don’t allow").click();
   await expect(app.page.getByText("Not allowed")).toBeVisible();
   expect(existsSync(file)).toBe(true);
