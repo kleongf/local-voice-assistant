@@ -1,4 +1,3 @@
-import { basename } from "node:path";
 import type {
   AnswerOptions,
   Chat,
@@ -43,7 +42,7 @@ import { ProjectAnswer } from "./project/answer";
 import { MAX_PROJECT_ROUNDS, MODE_PROMPTS, NEW_PROJECT, NO_HOME, UNDONE } from "./project/modes";
 import type { Projects } from "./project/projects";
 import { wantedHome } from "./project/run";
-import { runTool, TOOLS } from "./tools";
+import { MAKE_FILE, runTool, TOOLS, withoutHeredoc } from "./tools";
 
 interface Job {
   chatId: string;
@@ -171,26 +170,6 @@ export class Assistant {
       this.workspacesChanged();
     }
     asking.decide(decision !== "no");
-  }
-
-  /**
-   * Give a chat a project folder, or a new chat if there is no ID. A chat
-   * outside any workspace goes into the one for that folder.
-   * Returns the workspace.
-   */
-  workIn(folder: string, chatId: string | null, workspaceId: string | null): string {
-    let id = workspaceId;
-    if (id) {
-      this.store.setFolder(id, folder);
-    } else {
-      const found = this.store.listWorkspaces().find((one) => one.folder === folder);
-      id = found?.id ?? this.store.createWorkspace(basename(folder)).id;
-      if (!found) this.store.setFolder(id, folder);
-      if (chatId) this.store.moveChat(chatId, id);
-    }
-    this.workspacesChanged();
-    this.chatsChanged();
-    return id;
   }
 
   forgetCommand(workspaceId: string, command: string): void {
@@ -498,7 +477,8 @@ export class Assistant {
         message.content = message.content.trimEnd();
         const at = message.content.length;
         const steps: ToolStep[] = [];
-        for (const call of calls) {
+        for (const asked of calls) {
+          const call = project ? asked : withoutHeredoc(asked);
           abort.signal.throwIfAborted();
           if (!project && call.name === "run_command") {
             await this.projects.chatFolder(job.chatId);
@@ -522,7 +502,15 @@ export class Assistant {
             if (!project) await this.artifacts.takeFrom(job.chatId, chatFolder);
             continue;
           }
-          const result = await runTool(this.artifacts, job.chatId, call);
+          const result = await runTool(
+            {
+              artifacts: this.artifacts,
+              chatId: job.chatId,
+              folder: chatFolder,
+              mayMake: prompt.makeFile,
+            },
+            call,
+          );
           if (this.closed) return false;
           steps.push({ ...call, ...result, at, round });
           message.steps = [...message.steps, steps.at(-1)!];
@@ -608,6 +596,7 @@ export class Assistant {
   ): {
     /** The project to work on, if any. */
     folder: string | null;
+    makeFile: boolean;
     tools: object[];
     messages: PromptMessage[];
     trimmed: boolean;
@@ -638,6 +627,8 @@ export class Assistant {
       !history
         .slice(0, -1)
         .some(({ content }) => Object.values(MODE_PROMPTS).some((mode) => content.includes(mode)));
+    // Answering again keeps the switch as it was for the question.
+    const makeFile = !folder && (job.options.makeFile || newest.content.includes(MAKE_FILE));
     newest.content = question.content;
     const undone = saved.findLast(({ role }) => role === "assistant")?.changes?.undone;
     let prompt = buildPrompt(system, history, HISTORY_TOKENS, earlier, tools);
@@ -653,12 +644,13 @@ export class Assistant {
         others,
         seen: seen.replace(newest.content, () => ""),
       });
-      // The mode goes here, because a change in the system prompt would make the
+      // The mode and the switch go here, because a change in the system prompt would make the
       // model read the whole chat again.
       const context = [
         isNewProject ? NEW_PROJECT : "",
         folder && undone ? UNDONE : "",
         folder ? MODE_PROMPTS[mode] : "",
+        makeFile ? MAKE_FILE : "",
         files.context,
       ]
         .filter(Boolean)
@@ -669,7 +661,7 @@ export class Assistant {
       prompt = buildPrompt(system, history, HISTORY_TOKENS, earlier, tools);
       if (prompt.messages.length === before) break;
     }
-    return { ...prompt, folder, tools, partial, sources, isFirst: saved.length === 1 };
+    return { ...prompt, folder, makeFile, tools, partial, sources, isFirst: saved.length === 1 };
   }
 
   private save(message: Message): void {

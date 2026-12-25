@@ -28,4 +28,4 @@ export const UNDONE = "[The user undid the file changes of your last answer.]";
 /** Added to the result of a command in an ordinary chat that could not see the user's files. */
 export const NO_HOME =
   "Commands in this chat cannot see the user's own files. If this needed them, do not try again. " +
-  "Tell the user to click “Work in a folder” under the text box and choose the folder.";
+  "Tell the user to choose a project folder on the page of a workspace, and to move this chat there.";

@@ -4,8 +4,11 @@ const markIn = (app: App) => app.page.getByRole("button", { name: "The model rea
 const meter = (app: App) => app.page.getByRole("button", { name: /^Context:/ });
 const percent = async (app: App) =>
   Number(/\d+/.exec((await meter(app).getAttribute("aria-label"))!)![0]);
-/** About 2,300 tokens, which the pretend model does not repeat. */
-const long = "count messages ".padEnd(7000, "lorem ipsum ");
+/**
+ * About 2,000 tokens, so that three fill the chat but still fit. The pretend
+ * model does not repeat them.
+ */
+const long = "count messages ".padEnd(6000, "lorem ipsum ");
 
 test("a chat that fills up is summarized, and stays whole on screen", async ({ app }) => {
   await app.open();

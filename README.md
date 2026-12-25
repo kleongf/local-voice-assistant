@@ -17,10 +17,10 @@ Short files are read in full. Long ones are searched for the words in your quest
 
 Every chat has a terminal: ask it to run something, and it shows you the command first. In an ordinary chat, commands run in a folder of that chat's own and cannot see your files.
 
-To work on your own files, click **Work in a folder** under the text box and choose a project. The chat moves into a workspace for that folder, and every chat there can work on the project: search and read it, change files, and run commands. Two switches under the text box say how:
+To work on your own files, open a workspace, or make one, and click **Choose folder** on its page. Every chat in that workspace can work on the project: search and read it, change files, and run commands. Two switches under the text box say how:
 
 - **Plan** only looks, and ends with a plan and a **Build this** button. **Build** makes changes. **Debug** has to run something that shows the problem before it may change a file.
-- **Ask for edits** shows you every change and command first. **Auto** goes ahead, and stops at a command that may be destructive or that the app cannot judge.
+- **Ask** shows you every change and command first. **Auto** goes ahead, and stops at a command that may be destructive or that the app cannot judge.
 
 **Always allow** lets one command, such as `node report.js`, run without asking from now on. The workspace's page lists these commands, and you can remove them there. Commands that may be destructive always ask.
 
@@ -56,6 +56,7 @@ These are the keys the app starts with. Enter, Shift+Enter, and Escape are fixed
 | Command+K | Search chats |
 | Command+B | Show or hide the sidebar |
 | Shift+Command+T | Turn "Think first" on or off |
+| Shift+Command+F | Turn "Make a file" on or off |
 | Shift+Command+L | Switch between light and dark |
 | Command+Comma | Open or close settings |
 
@@ -77,7 +78,7 @@ Chats are in `~/Library/Application Support/Local Voice Assistant/chats.db`, and
 
 ## Artifacts
 
-Ask for a document, a web page, or another file, and the model makes it and shows it beside the chat. Ask for changes, and the open page updates by itself. The panel can open the file in your browser, copy its link, or show it in Finder. These links work on your Mac while the app is open.
+Click **Make a file** under the text box, then ask for a document, a web page, or another file. The model makes it and shows it beside the chat. The button turns itself off once the message is sent, and without it, answers stay in the chat. Ask for changes at any time, and the open page updates by itself. The panel can open the file in your browser, copy its link, or show it in Finder. These links work on your Mac while the app is open.
 
 To also give every artifact a public link, connect a free [Cloudflare](https://dash.cloudflare.com/sign-up) account once:
 

@@ -45,6 +45,7 @@ export const ACTIONS = {
   search: { label: "Search chats", keys: "Meta+KeyK" },
   sidebar: { label: "Show or hide the sidebar", keys: "Meta+KeyB" },
   thinking: { label: "Turn “Think first” on or off", keys: "Shift+Meta+KeyT" },
+  makeFile: { label: "Turn “Make a file” on or off", keys: "Shift+Meta+KeyF" },
   mode: { label: "Switch between light and dark", keys: "Shift+Meta+KeyL" },
   avatar: { label: "Show or hide the avatar", keys: "Shift+Meta+KeyA" },
   settings: { label: "Open or close settings", keys: "Meta+Comma" },
