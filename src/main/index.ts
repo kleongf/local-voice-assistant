@@ -15,6 +15,7 @@ import {
 } from "electron";
 import { EVENTS, type Request } from "@shared/channels";
 import {
+  type AnswerOptions,
   type AppStatus,
   type AssistantApi,
   type NewMessage,
@@ -297,9 +298,10 @@ function main(): void {
     }
   };
 
-  const options = (value: unknown) => ({
-    thinking: (value as { thinking?: unknown } | undefined)?.thinking === true,
-  });
+  const options = (value: unknown): AnswerOptions => {
+    const given = value as Unvalidated<AnswerOptions> | undefined;
+    return { thinking: given?.thinking === true, makeFile: given?.makeFile === true };
+  };
   /** Null stands for the main list. */
   const workspace = (id: unknown): string | null => {
     if (id === null) return null;

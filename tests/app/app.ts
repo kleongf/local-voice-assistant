@@ -77,6 +77,10 @@ export class App {
     return this.page.getByRole("button", { name: /Record your voice|Stop recording/ });
   }
 
+  get makeFile(): Locator {
+    return this.page.getByRole("button", { name: "Make a file" });
+  }
+
   /** The answers on screen, oldest first. */
   get answers(): Locator {
     return this.page.locator("[data-message-id]:has(.answer)");

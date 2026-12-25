@@ -209,6 +209,8 @@ export interface DayUsage {
 
 export interface AnswerOptions {
   thinking: boolean;
+  /** The model may make new files. It can always change those it has made. */
+  makeFile: boolean;
 }
 
 export type ModelState =

@@ -1,5 +1,6 @@
 import { MAX_FILE_BYTES, MAX_FILES_PER_MESSAGE } from "@shared/files";
 import type {
+  AnswerOptions,
   Artifact,
   AppStatus,
   AssistantApi,
@@ -56,6 +57,11 @@ interface State {
   /** Settings cover the page that is open, which comes back afterwards. */
   settingsOpen: boolean;
   thinking: boolean;
+  /**
+   * The next answer may make a file. By chat ID, or under "" for a new chat.
+   * Sending turns it off again, so that it is not forgotten.
+   */
+  makeFile: Record<string, boolean>;
   /** What fills the model's context in the open chat. */
   context: ContextUse | null;
   /** For a new chat that has no messages yet. */
@@ -82,6 +88,7 @@ export const useStore = create<State>(() => ({
   sidebarOpen: window.innerWidth >= 720,
   settingsOpen: false,
   thinking: localStorage.getItem(THINKING) === "true",
+  makeFile: {},
   context: null,
   newWork: FIRST_WORK,
   artifacts: [],
@@ -228,17 +235,23 @@ export async function openChat(chatId: string): Promise<void> {
   await loadArtifacts(false);
 }
 
+function answerOptions(chatId: string | null): AnswerOptions {
+  const { thinking, makeFile } = get();
+  return { thinking, makeFile: makeFile[chatId ?? ""] ?? false };
+}
+
 /** Returns false if the message could not be sent. */
 export async function sendMessage(text: string): Promise<boolean> {
-  const { chatId, pane, thinking, workspaceId, newWork } = get();
+  const { chatId, pane, workspaceId, newWork } = get();
   const attached = get().attachments[chatId ?? ""] ?? [];
   const fileIds = attached.flatMap(({ file }) => (file ? [file.id] : []));
   try {
     const sent = await api.sendMessage(
       chatId,
       { text, fileIds, workspaceId, work: newWork },
-      { thinking },
+      answerOptions(chatId),
     );
+    setMakeFile(chatId, false);
     if (chatId === null) localStorage.removeItem(NEW_CHAT_DRAFT);
     changeAttachments(chatId, (all) => all.filter((one) => !attached.includes(one)));
     // Another chat may have been opened in the meantime.
@@ -251,10 +264,11 @@ export async function sendMessage(text: string): Promise<boolean> {
 }
 
 export async function answerAgain(): Promise<void> {
-  const { chatId, pane, thinking } = get();
+  const { chatId, pane } = get();
   if (!chatId) return;
   try {
-    const sent = await api.answerAgain(chatId, { thinking });
+    const sent = await api.answerAgain(chatId, answerOptions(chatId));
+    setMakeFile(chatId, false);
     if (get().pane === pane) set({ messages: sent.messages });
   } catch (error) {
     showError(error);
@@ -266,13 +280,11 @@ export async function stopAnswer(): Promise<void> {
   if (chatId) await api.stopAnswer(chatId);
 }
 
+const projectOf = ({ workspaces, workspaceId }: State): string | null =>
+  workspaces.find(({ id }) => id === workspaceId)?.folder ?? null;
+
 /** The project folder that the open chat works on, if any. */
-export function useProject(): string | null {
-  return useStore(
-    ({ workspaces, workspaceId }) =>
-      workspaces.find(({ id }) => id === workspaceId)?.folder ?? null,
-  );
-}
+export const useProject = (): string | null => useStore(projectOf);
 
 /** Give the open chat a project folder that the user picks. */
 export async function workInFolder(): Promise<void> {
@@ -413,4 +425,14 @@ export function saveDraft(chatId: string | null, text: string): void {
 export function setThinking(thinking: boolean): void {
   localStorage.setItem(THINKING, String(thinking));
   set({ thinking });
+}
+
+function setMakeFile(chatId: string | null, on: boolean): void {
+  set(({ makeFile }) => ({ makeFile: { ...makeFile, [chatId ?? ""]: on } }));
+}
+
+/** Does nothing in a project, where the model changes the project's own files. */
+export function toggleMakeFile(): void {
+  const { page, chatId, makeFile } = get();
+  if (page === "chat" && !projectOf(get())) setMakeFile(chatId, !makeFile[chatId ?? ""]);
 }

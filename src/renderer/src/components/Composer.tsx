@@ -1,11 +1,20 @@
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import clsx from "clsx";
-import { ArrowUp, Lightbulb, Paperclip, Square } from "lucide-react";
+import { ArrowUp, FilePlus, Lightbulb, Paperclip, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useSettings } from "../settings";
 import { useKeys } from "../shortcuts";
-import { attachFiles, detachFile, getDraft, saveDraft, setThinking, useStore } from "../store";
+import {
+  attachFiles,
+  detachFile,
+  getDraft,
+  saveDraft,
+  setThinking,
+  toggleMakeFile,
+  useProject,
+  useStore,
+} from "../store";
 import { press, registerTextBox, useVoice } from "../voice";
 import { DropArea, FilePicker } from "./FileInput";
 import ContextMeter from "./ContextMeter";
@@ -90,6 +99,7 @@ export default function Composer({ pane }: { pane: number }) {
             <Paperclip size={15} />
           </FilePicker>
           <ThinkingToggle />
+          <MakeFileToggle />
           <span className="flex-1" />
           <ContextMeter />
           <MicButton />
@@ -204,18 +214,53 @@ function useTranscripts(pane: number, input: React.RefObject<HTMLTextAreaElement
 function ThinkingToggle() {
   const thinking = useStore((state) => state.thinking);
   return (
-    <button
-      type="button"
-      aria-pressed={thinking}
-      title="Work through the problem before answering. This is slower, and better for hard questions."
+    <Toggle
+      on={thinking}
       onClick={() => setThinking(!thinking)}
-      className={clsx(
-        "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium transition-colors duration-150",
-        thinking ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
-      )}
+      title="Work through the problem before answering. This is slower, and better for hard questions."
     >
       <Lightbulb size={14} />
       Think first
+    </Toggle>
+  );
+}
+
+function MakeFileToggle() {
+  const on = useStore(({ makeFile, chatId }) => makeFile[chatId ?? ""] ?? false);
+  // There, the model makes files in the project itself.
+  if (useProject()) return null;
+  return (
+    <Toggle
+      on={on}
+      onClick={toggleMakeFile}
+      title="Save the next answer as a file, such as a document or a web page. Changing a file later works without this."
+    >
+      <FilePlus size={14} />
+      Make a file
+    </Toggle>
+  );
+}
+
+interface ToggleProps {
+  on: boolean;
+  title: string;
+  onClick: () => void;
+  children: ReactNode;
+}
+
+function Toggle({ on, title, onClick, children }: ToggleProps) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      title={title}
+      onClick={onClick}
+      className={clsx(
+        "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium transition-colors duration-150",
+        on ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
+      )}
+    >
+      {children}
     </button>
   );
 }

@@ -56,6 +56,7 @@ These are the keys the app starts with. Enter, Shift+Enter, and Escape are fixed
 | Command+K | Search chats |
 | Command+B | Show or hide the sidebar |
 | Shift+Command+T | Turn "Think first" on or off |
+| Shift+Command+F | Turn "Make a file" on or off |
 | Shift+Command+L | Switch between light and dark |
 | Command+Comma | Open or close settings |
 
@@ -77,7 +78,7 @@ Chats are in `~/Library/Application Support/Local Voice Assistant/chats.db`, and
 
 ## Artifacts
 
-Ask for a document, a web page, or another file, and the model makes it and shows it beside the chat. Ask for changes, and the open page updates by itself. The panel can open the file in your browser, copy its link, or show it in Finder. These links work on your Mac while the app is open.
+Click **Make a file** under the text box, then ask for a document, a web page, or another file. The model makes it and shows it beside the chat. The button turns itself off once the message is sent, and without it, answers stay in the chat. Ask for changes at any time, and the open page updates by itself. The panel can open the file in your browser, copy its link, or show it in Finder. These links work on your Mac while the app is open.
 
 To also give every artifact a public link, connect a free [Cloudflare](https://dash.cloudflare.com/sign-up) account once:
 

@@ -128,6 +128,7 @@ test("an open artifact takes on the palette", async ({ app }) => {
   await app.page.setViewportSize({ width: 1280, height: 760 });
   await app.page.evaluate(() => window.assistant.changeSettings({ palette: "forest" }));
   await app.page.reload();
+  await app.makeFile.click();
   await app.send("make notes");
   const root = app.page.frameLocator("iframe").locator("html");
   await expect(root).toHaveAttribute("style", /--hue: 155/);
