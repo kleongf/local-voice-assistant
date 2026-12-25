@@ -1,5 +1,4 @@
-import type { Message } from "@shared/types";
-import { HISTORY_TOKENS, MAX_ANSWER_TOKENS, SAMPLING, SYSTEM_PROMPT } from "./config";
+import { HISTORY_TOKENS, MAX_ANSWER_TOKENS, SAMPLING } from "./config";
 
 export const MODEL_STOPPED =
   "The chat model stopped before it finished. It is restarting, so try again.";
@@ -35,26 +34,30 @@ export function estimateTokens(text: string): number {
  * The model server remembers what it has read, but only if the next prompt
  * starts the same way. So a chat that outgrows the limit is cut to half of it
  * at once, and then keeps the same start for many messages.
+ *
+ * What the system prompt takes comes off the limit first. It is never cut.
  */
 export function buildPrompt(
-  history: Message[],
+  system: string,
+  history: Pick<PromptMessage, "role" | "content">[],
   limit = HISTORY_TOKENS,
 ): { messages: PromptMessage[]; trimmed: boolean } {
   const usable = history.filter((message) => message.content.trim() !== "");
   const sizes = usable.map((message) => estimateTokens(message.content));
-  let used = estimateTokens(SYSTEM_PROMPT);
+  const room = Math.max(limit - estimateTokens(system), 0);
+  let used = 0;
   let start = 0;
   sizes.forEach((size, index) => {
     used += size;
-    if (used <= limit) return;
+    if (used <= room) return;
     // The newest message always goes in, whatever its length.
-    while (start < index && used > limit / 2) used -= sizes[start++]!;
+    while (start < index && used > room / 2) used -= sizes[start++]!;
   });
   // A conversation should not open with an answer to a missing question.
   while (start < usable.length - 1 && usable[start]!.role === "assistant") start++;
   return {
     messages: [
-      { role: "system", content: SYSTEM_PROMPT },
+      { role: "system", content: system },
       ...usable.slice(start).map(({ role, content }) => ({ role, content })),
     ],
     trimmed: start > 0,

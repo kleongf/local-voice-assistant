@@ -1,35 +1,26 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Message } from "@shared/types";
 import { afterEach, describe, expect, test } from "vitest";
 import {
-  buildPrompt,
+  buildPrompt as buildWithSystem,
   cleanTitle,
+  type PromptMessage,
   readLines,
   streamAnswer,
   titleFromMessage,
 } from "../../src/main/llm";
 
-function chat(...contents: string[]): Message[] {
-  return contents.map((content, index) => ({
-    id: String(index),
-    chatId: "chat",
-    role: index % 2 ? "assistant" : "user",
-    content,
-    thinking: "secret thoughts",
-    thinkingMs: 0,
-    status: "done",
-    error: null,
-    trimmed: false,
-    createdAt: 0,
-  }));
+function chat(...contents: string[]): PromptMessage[] {
+  return contents.map((content, index) => ({ role: index % 2 ? "assistant" : "user", content }));
 }
 
+const buildPrompt = (history: PromptMessage[], limit?: number) =>
+  buildWithSystem("system", history, limit);
+
 describe("buildPrompt", () => {
-  test("includes the whole chat when it fits, without the thinking", () => {
+  test("includes the whole chat when it fits", () => {
     const { messages, trimmed } = buildPrompt(chat("one", "two", "three"));
     expect(messages.map(({ role }) => role)).toEqual(["system", "user", "assistant", "user"]);
-    expect(JSON.stringify(messages)).not.toContain("secret");
     expect(trimmed).toBe(false);
   });
 
@@ -42,6 +33,13 @@ describe("buildPrompt", () => {
   test("always keeps the newest message", () => {
     const { messages, trimmed } = buildPrompt(chat("a", "b", "c".repeat(100_000)), 1000);
     expect(messages.slice(1).map(({ content }) => content[0])).toEqual(["c"]);
+    expect(trimmed).toBe(true);
+  });
+
+  test("a long system prompt is never cut, and leaves less room for the chat", () => {
+    const history = chat("a".repeat(900), "b".repeat(900), "c");
+    const { messages, trimmed } = buildWithSystem("s".repeat(1500), history, 1000);
+    expect(messages.map(({ content }) => content[0])).toEqual(["s", "c"]);
     expect(trimmed).toBe(true);
   });
 

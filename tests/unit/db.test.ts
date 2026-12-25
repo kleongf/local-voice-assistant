@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ChatStore } from "../../src/main/db";
+import { searchWords } from "../../src/main/passages";
 
 let folder: string;
 let path: string;
@@ -102,12 +103,86 @@ describe("ChatStore", () => {
   test("refuses chats saved by a newer version", () => {
     store.close();
     const db = new DatabaseSync(path);
+    const { user_version: current } = db.prepare("PRAGMA user_version").get()!;
     db.exec("PRAGMA user_version = 99");
     db.close();
     expect(() => new ChatStore(path)).toThrow("newer version");
     const reset = new DatabaseSync(path);
-    reset.exec("PRAGMA user_version = 1");
+    reset.exec(`PRAGMA user_version = ${String(current)}`);
     reset.close();
     store = new ChatStore(path);
+  });
+
+  test("upgrades chats from version 1, and keeps a copy of the old file", () => {
+    store.close();
+    rmSync(path);
+    const old = new DatabaseSync(path);
+    old.exec(readFileSync("tests/files/version-1.sql", "utf8"));
+    old.close();
+    store = new ChatStore(path);
+    const [chat] = store.listChats();
+    expect(chat).toMatchObject({ title: "Old chat", workspaceId: null, archived: false });
+    expect(store.getMessages(chat!.id)).toMatchObject([
+      { content: "old question", files: [], sources: [] },
+      { content: "old answer", files: [], sources: [] },
+    ]);
+    expect(store.search("question")).toHaveLength(1);
+    expect(existsSync(`${path}.v1.backup`)).toBe(true);
+  });
+
+  test("an archived chat stays searchable, and a new message brings it back", () => {
+    const chat = store.createChat("Rivers");
+    store.archiveChat(chat.id, true);
+    reopen();
+    expect(store.search("rivers")[0]!.chat.archived).toBe(true);
+    store.addMessage(chat.id, "user", "hi", "done");
+    expect(store.getChat(chat.id)!.archived).toBe(false);
+  });
+
+  test("deleting a workspace deletes its files and keeps its chats", () => {
+    const { id } = store.createWorkspace("Boats");
+    const chat = store.createChat("Sails", id);
+    const file = store.addFile(id, "a.txt", 5, "mooring lines");
+    store.updateWorkspace(id, { instructions: "Be brief." });
+    store.updateWorkspace(id, { name: "Ships" });
+    expect(store.getWorkspace(id)).toMatchObject({
+      name: "Ships",
+      instructions: "Be brief.",
+      files: [file],
+    });
+    store.deleteWorkspace(id);
+    expect(store.getChat(chat.id)!.workspaceId).toBeNull();
+    expect(store.getFileText(file.id)).toBe("");
+    expect(store.searchPassages([file.id], ["mooring"])).toEqual([]);
+  });
+
+  test("a file goes with its message, and one that was never sent is forgotten", () => {
+    const chat = store.createChat("Title");
+    const sent = store.addFile(null, "sent.txt", 4, "sent");
+    const unsent = store.addFile(null, "unsent.txt", 6, "unsent");
+    store.addMessage(chat.id, "user", "look", "done", [sent.id]);
+    expect(() => store.addMessage(chat.id, "user", "again", "done", [sent.id])).toThrow("missing");
+    expect(store.getMessages(chat.id)).toHaveLength(1);
+    store.removeFile(sent.id);
+    reopen();
+    expect(store.getMessages(chat.id)[0]!.files).toEqual([sent]);
+    expect(store.getFileText(sent.id)).toBe("sent");
+    expect(store.getFileText(unsent.id)).toBe("");
+    store.deleteChat(chat.id);
+    expect(store.getFileText(sent.id)).toBe("");
+  });
+
+  test("passages are found by any of the question's words, best first", () => {
+    const text = Array.from({ length: 60 }, (_, i) =>
+      i === 40 ? "Mooring a sailboat costs 42 crowns." : `Line ${i} about the boats in general.`,
+    )
+      .join("\n\n")
+      .replace("Line 5 ", "Costs ");
+    const { id } = store.addFile(null, "fees.txt", 1, text);
+    expect(store.getFileText(id)).toBe(text);
+    const found = store.searchPassages([id], searchWords("What does it cost to moor a sailboat?"));
+    expect(found[0]!.text).toContain("42 crowns");
+    expect(store.searchPassages(["another"], ["sailboat"])).toEqual([]);
+    expect(store.searchPassages([id], searchWords("What is it, and how are you?"))).toEqual([]);
   });
 });

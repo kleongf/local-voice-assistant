@@ -11,11 +11,12 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import type { Message } from "@shared/types";
-import { ArrowDown, Check, Copy, RotateCcw } from "lucide-react";
+import { ArrowDown, Check, Copy, FileText, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
-import { answerAgain, sendMessage, stopAnswer, useStore } from "../store";
+import { answerAgain, openWorkspace, sendMessage, stopAnswer, useStore } from "../store";
 import { useVoice } from "../voice";
 import Composer from "./Composer";
+import FileChip from "./FileChip";
 import Markdown from "./Markdown";
 import Thinking from "./Thinking";
 
@@ -30,13 +31,16 @@ const isAnswering = ({ status }: Message) => status === "waiting" || status === 
 /** One conversation. assistant-ui runs the thread, and our store feeds it. */
 export default function ChatPane({ pane }: { pane: number }) {
   const messages = useStore((state) => state.messages);
+  const readingFiles = useStore(({ attachments, chatId }) =>
+    (attachments[chatId ?? ""] ?? []).some(({ file }) => !file),
+  );
   const voiceIdle = useVoice((state) => state.phase === "idle");
   const runtime = useExternalStoreRuntime({
     messages,
     convertMessage,
     isRunning: messages.some(isAnswering),
     // A recording still has text to add.
-    isSendDisabled: !voiceIdle,
+    isSendDisabled: !voiceIdle || readingFiles,
     onNew: async (message: AppendMessage) => {
       const text = message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
       // Puts the text back in the box.
@@ -94,8 +98,26 @@ function convertStatus(message: Message): NonNullable<ThreadMessageLike["status"
 
 function Header() {
   const title = useStore(({ chats, chatId }) => chats.find((chat) => chat.id === chatId)?.title);
+  const workspace = useStore(({ workspaces, workspaceId }) =>
+    workspaces.find(({ id }) => id === workspaceId),
+  );
   return (
     <header className="drag flex h-13 shrink-0 items-center justify-center px-16">
+      {workspace && (
+        <>
+          <button
+            type="button"
+            title={`Open the workspace “${workspace.name}”`}
+            onClick={() => openWorkspace(workspace.id)}
+            className="max-w-50 shrink-0 truncate rounded-[6px] px-1.5 py-0.5 text-[13px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink"
+          >
+            {workspace.name}
+          </button>
+          <span aria-hidden className="mr-1.5 text-[13px] text-ink-3">
+            /
+          </span>
+        </>
+      )}
       <h1 className="truncate text-[13px] font-medium text-ink-2">{title ?? "New chat"}</h1>
     </header>
   );
@@ -144,8 +166,17 @@ function ModelNotice() {
 }
 
 function UserMessage() {
+  const id = useAuiState((state) => state.message.id);
+  const files = useStore((state) => state.messages.find((message) => message.id === id)?.files);
   return (
-    <MessagePrimitive.Root className="flex justify-end">
+    <MessagePrimitive.Root className="flex flex-col items-end gap-1.5">
+      {files && files.length > 0 && (
+        <ul aria-label="Attached files" className="flex max-w-[85%] flex-wrap justify-end gap-1.5">
+          {files.map((file) => (
+            <FileChip key={file.id} name={file.name} />
+          ))}
+        </ul>
+      )}
       <div className="max-w-[85%] rounded-xl bg-field px-3.5 py-2 text-[14px] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
         <MessagePrimitive.Parts />
       </div>
@@ -163,6 +194,7 @@ function AssistantMessage() {
       {message.trimmed && (
         <Notice>This chat is long, so the model did not see its oldest messages.</Notice>
       )}
+      {message.sources.length > 0 && <Sources message={message} />}
       {message.thinking && <Thinking message={message} />}
       {message.content ? (
         <MessagePrimitive.Parts components={{ Text: Markdown }} />
@@ -210,6 +242,19 @@ function Notice({ children }: { children: ReactNode }) {
   return <p className="my-2 text-[12.5px] text-ink-3">{children}</p>;
 }
 
+/** Which files the model was given, and whether it saw all of them. */
+function Sources({ message }: { message: Message }) {
+  return (
+    <p className="mb-2 flex items-start gap-1.5 text-[12.5px] text-ink-3">
+      <FileText size={13} className="mt-0.75 shrink-0" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {"Read "}
+        {message.sources.map(({ name, part }) => (part ? `parts of ${name}` : name)).join(", ")}
+      </span>
+    </p>
+  );
+}
+
 /** What is happening before the first word arrives. */
 function Progress({ message }: { message: Message }) {
   const loading = useStore((state) => state.status.chat.state === "starting");
@@ -217,7 +262,7 @@ function Progress({ message }: { message: Message }) {
   if (!isAnswering(message)) return null;
   let text = "Thinking of an answer";
   if (message.reading !== undefined) {
-    text = `Reading the chat: ${Math.round(message.reading * 100)}%`;
+    text = `Reading: ${Math.round(message.reading * 100)}%`;
   } else if (message.status === "waiting") {
     if (loading) text = "Waiting for the model to load";
     else if (!alone) text = "Waiting for the answer in another chat";

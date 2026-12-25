@@ -1,11 +1,35 @@
-import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Menu } from "@base-ui/react/menu";
-import type { Chat, SearchResult } from "@shared/types";
+import type { Chat, SearchResult, Workspace } from "@shared/types";
 import clsx from "clsx";
-import { Ellipsis, PanelLeft, Pencil, Search, SquarePen, Trash2, X } from "lucide-react";
-import { type ReactNode, useDeferredValue, useEffect, useRef, useState } from "react";
+import {
+  Archive,
+  ArchiveRestore,
+  ChevronRight,
+  Ellipsis,
+  Folder,
+  FolderInput,
+  PanelLeft,
+  Pencil,
+  Plus,
+  Search,
+  SquarePen,
+  Trash2,
+  X,
+} from "lucide-react";
+import { Fragment, type ReactNode, useDeferredValue, useEffect, useRef, useState } from "react";
 import GlideMenu from "../beautiful-ui/GlideMenu";
-import { deleteChat, newChat, openChat, useStore } from "../store";
+import {
+  archiveChat,
+  createWorkspace,
+  deleteChat,
+  moveChat,
+  newChat,
+  openArchive,
+  openChat,
+  openWorkspace,
+  useStore,
+} from "../store";
+import DeleteDialog, { type Question } from "./DeleteDialog";
 
 /*
  * Adapted from Beautiful UI's SidebarNav (https://beautifului.dev, MIT License).
@@ -28,7 +52,16 @@ export default function Sidebar({
   const chats = useStore((state) => state.chats);
   const [query, setQuery] = useState("");
   const results = useSearch(query, chats);
-  const [deleting, setDeleting] = useState<Chat | null>(null);
+  const workspaces = useStore((state) => state.workspaces);
+  const page = useStore((state) => state.page);
+  const [question, setQuestion] = useState<Question | null>(null);
+  const askToDelete = (chat: Chat) =>
+    setQuestion({
+      title: "Delete this chat?",
+      text: `“${chat.title}” will be deleted from this Mac. You can’t undo this.`,
+      action: () => void deleteChat(chat.id),
+    });
+  const current = chats.filter((chat) => !chat.archived);
 
   if (collapsed) {
     return (
@@ -41,7 +74,12 @@ export default function Sidebar({
         >
           <PanelLeft size={17} />
         </button>
-        <button type="button" aria-label="New chat" className={iconButton} onClick={newChat}>
+        <button
+          type="button"
+          aria-label="New chat"
+          className={iconButton}
+          onClick={() => newChat()}
+        >
           <SquarePen size={17} />
         </button>
       </div>
@@ -66,7 +104,7 @@ export default function Sidebar({
       </div>
 
       <GlideGroup>
-        <button type="button" data-row onClick={newChat} className={rowClass(false)}>
+        <button type="button" data-row onClick={() => newChat()} className={rowClass(false)}>
           <SquarePen size={16} className="mr-2 shrink-0 text-ink-2" />
           <span className="text-[13.5px] font-medium text-ink">New chat</span>
         </button>
@@ -95,20 +133,39 @@ export default function Sidebar({
         {results ? (
           <Section title={results.length ? "Results" : "No chats found"}>
             {results.map(({ chat, snippet }) => (
-              <ChatRow key={chat.id} chat={chat} snippet={snippet} onDelete={setDeleting} />
+              <ChatRow key={chat.id} chat={chat} snippet={snippet} onDelete={askToDelete} />
             ))}
           </Section>
         ) : (
-          groupByDate(chats).map(([title, group]) => (
-            <Section key={title} title={title}>
-              {group.map((chat) => (
-                <ChatRow key={chat.id} chat={chat} onDelete={setDeleting} />
-              ))}
-            </Section>
-          ))
+          <>
+            <Workspaces workspaces={workspaces} chats={current} onDelete={askToDelete} />
+            {groupByDate(current.filter((chat) => !chat.workspaceId)).map(([title, group]) => (
+              <Section key={title} title={title}>
+                {group.map((chat) => (
+                  <ChatRow key={chat.id} chat={chat} onDelete={askToDelete} />
+                ))}
+              </Section>
+            ))}
+          </>
         )}
       </div>
-      <DeleteDialog chat={deleting} onClose={() => setDeleting(null)} />
+      {current.length < chats.length && (
+        <div className="shrink-0 border-t border-line py-1.5">
+          <GlideGroup>
+            <button
+              type="button"
+              data-row
+              aria-current={page === "archive" ? "page" : undefined}
+              onClick={openArchive}
+              className={rowClass(page === "archive")}
+            >
+              <Archive size={15} className="mr-2 shrink-0 text-ink-3" />
+              <span className="text-[13px] text-ink-2">Archived chats</span>
+            </button>
+          </GlideGroup>
+        </div>
+      )}
+      <DeleteDialog question={question} onClose={() => setQuestion(null)} />
     </nav>
   );
 }
@@ -155,6 +212,95 @@ function GlideGroup({ children }: { children: ReactNode }) {
   );
 }
 
+const CLOSED = "closed-workspaces";
+
+function Workspaces({
+  workspaces,
+  chats,
+  onDelete,
+}: {
+  workspaces: Workspace[];
+  chats: Chat[];
+  onDelete: (chat: Chat) => void;
+}) {
+  const [closed, setClosed] = useState<string[]>(
+    () => JSON.parse(localStorage.getItem(CLOSED) ?? "[]") as string[],
+  );
+  const openPage = useStore((state) => (state.page === "workspace" ? state.workspaceId : null));
+  const toggle = (id: string) => {
+    const next = closed.includes(id) ? closed.filter((one) => one !== id) : [...closed, id];
+    localStorage.setItem(CLOSED, JSON.stringify(next));
+    setClosed(next);
+  };
+  return (
+    <section className="mt-2">
+      <div className="flex items-center justify-between pr-3 pb-0.5 pl-4">
+        <h2 className="text-[12px] font-medium text-ink-3">Workspaces</h2>
+        <button
+          type="button"
+          aria-label="New workspace"
+          title="New workspace"
+          onClick={() => void createWorkspace("New workspace")}
+          className="flex size-6 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover-2 hover:text-ink"
+        >
+          <Plus size={14} />
+        </button>
+      </div>
+      <GlideGroup>
+        {workspaces.map((workspace) => {
+          const open = !closed.includes(workspace.id);
+          const inside = chats.filter((chat) => chat.workspaceId === workspace.id);
+          const active = openPage === workspace.id;
+          return (
+            <Fragment key={workspace.id}>
+              <div data-row className={clsx("group/row", rowClass(active))}>
+                <button
+                  type="button"
+                  aria-label={`Chats in ${workspace.name}`}
+                  aria-expanded={open}
+                  onClick={() => toggle(workspace.id)}
+                  className="-ml-1 flex size-6 shrink-0 items-center justify-center text-ink-3 hover:text-ink"
+                >
+                  <Folder size={15} className="group-hover/row:hidden" />
+                  <ChevronRight
+                    size={14}
+                    className={clsx(
+                      "hidden transition-transform duration-150 group-hover/row:block",
+                      open && "rotate-90",
+                    )}
+                  />
+                </button>
+                <button
+                  type="button"
+                  title={workspace.name}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => openWorkspace(workspace.id)}
+                  className="ml-1 min-w-0 flex-1 truncate py-1.5 text-left text-[13.5px] font-medium text-ink-2"
+                >
+                  {workspace.name}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`New chat in ${workspace.name}`}
+                  title="New chat in this workspace"
+                  onClick={() => newChat(workspace.id)}
+                  className="ml-1 flex size-6 shrink-0 items-center justify-center rounded-[6px] text-ink-3 opacity-0 group-hover/row:opacity-100 hover:text-ink focus-visible:opacity-100"
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+              {open &&
+                inside.map((chat) => (
+                  <ChatRow key={chat.id} chat={chat} indented onDelete={onDelete} />
+                ))}
+            </Fragment>
+          );
+        })}
+      </GlideGroup>
+    </section>
+  );
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-2">
@@ -174,10 +320,12 @@ function rowClass(active: boolean): string {
 function ChatRow({
   chat,
   snippet,
+  indented = false,
   onDelete,
 }: {
   chat: Chat;
   snippet?: string;
+  indented?: boolean;
   onDelete: (chat: Chat) => void;
 }) {
   const active = useStore((state) => state.chatId === chat.id);
@@ -186,7 +334,7 @@ function ChatRow({
   if (renaming) return <RenameBox chat={chat} onDone={() => setRenaming(false)} />;
 
   return (
-    <div data-row className={clsx("group/row", rowClass(active))}>
+    <div data-row className={clsx("group/row", rowClass(active), indented && "pl-7")}>
       <button
         type="button"
         title={chat.title}
@@ -203,6 +351,9 @@ function ChatRow({
         >
           {chat.title}
         </span>
+        {snippet !== undefined && chat.archived && (
+          <span className="block text-[12px] text-ink-3">Archived</span>
+        )}
         {snippet && <span className="block truncate text-[12px] text-ink-3">{snippet}</span>}
       </button>
       {chat.busy && (
@@ -221,9 +372,21 @@ function ChatRow({
         </Menu.Trigger>
         <Menu.Portal>
           <Menu.Positioner align="start" sideOffset={4} className="z-50">
-            <Menu.Popup className="w-40 rounded-card bg-surface p-1 shadow-overlay outline-none">
+            <Menu.Popup className="w-48 rounded-card bg-surface p-1 shadow-overlay outline-none">
               <Menu.Item className={menuItem} onClick={() => setRenaming(true)}>
                 <Pencil size={14} /> Rename
+              </Menu.Item>
+              <MoveMenu chat={chat} />
+              <Menu.Item
+                className={menuItem}
+                onClick={() =>
+                  void (chat.archived
+                    ? window.assistant.archiveChat(chat.id, false)
+                    : archiveChat(chat.id))
+                }
+              >
+                {chat.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+                {chat.archived ? "Restore" : "Archive"}
               </Menu.Item>
               <Menu.Item className={clsx(menuItem, "text-red-ink")} onClick={() => onDelete(chat)}>
                 <Trash2 size={14} /> Delete
@@ -233,6 +396,34 @@ function ChatRow({
         </Menu.Portal>
       </Menu.Root>
     </div>
+  );
+}
+
+function MoveMenu({ chat }: { chat: Chat }) {
+  const workspaces = useStore((state) => state.workspaces);
+  const places = [
+    ...workspaces.map(({ id, name }): [string | null, string] => [id, name]),
+    [null, "No workspace"] as [null, string],
+  ].filter(([id]) => id !== chat.workspaceId);
+  if (!places.length) return null;
+  return (
+    <Menu.SubmenuRoot>
+      <Menu.SubmenuTrigger className={menuItem}>
+        <FolderInput size={14} /> Move to
+        <ChevronRight size={14} className="ml-auto text-ink-3" />
+      </Menu.SubmenuTrigger>
+      <Menu.Portal>
+        <Menu.Positioner sideOffset={4} alignOffset={-4} className="z-50">
+          <Menu.Popup className="max-h-80 w-48 overflow-y-auto rounded-card bg-surface p-1 shadow-overlay outline-none">
+            {places.map(([id, name]) => (
+              <Menu.Item key={id} className={menuItem} onClick={() => void moveChat(chat.id, id)}>
+                <span className="truncate">{name}</span>
+              </Menu.Item>
+            ))}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.SubmenuRoot>
   );
 }
 
@@ -269,37 +460,5 @@ function RenameBox({ chat, onDone }: { chat: Chat; onDone: () => void }) {
         className="h-7 min-w-0 flex-1 rounded-[6px] bg-surface px-1.5 text-[13.5px] text-ink shadow-btn"
       />
     </div>
-  );
-}
-
-function DeleteDialog({ chat, onClose }: { chat: Chat | null; onClose: () => void }) {
-  // Keeps the name on screen while the dialog fades out.
-  const [title, setTitle] = useState("");
-  if (chat && chat.title !== title) setTitle(chat.title);
-  return (
-    <AlertDialog.Root open={chat !== null} onOpenChange={(open) => !open && onClose()}>
-      <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-black/30 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-50 w-80 -translate-x-1/2 -translate-y-1/2 rounded-window bg-surface p-5 text-ink shadow-overlay outline-none">
-          <AlertDialog.Title className="text-[15px] font-semibold">
-            Delete this chat?
-          </AlertDialog.Title>
-          <AlertDialog.Description className="mt-1.5 text-[13px] text-ink-2">
-            “{title}” will be deleted from this Mac. You can’t undo this.
-          </AlertDialog.Description>
-          <div className="mt-5 flex justify-end gap-2">
-            <AlertDialog.Close className="h-8 rounded-control px-3 text-[13px] font-medium shadow-btn hover:bg-hover">
-              Cancel
-            </AlertDialog.Close>
-            <AlertDialog.Close
-              onClick={() => chat && void deleteChat(chat.id)}
-              className="h-8 rounded-control bg-red-ink px-3 text-[13px] font-medium text-surface hover:opacity-90"
-            >
-              Delete
-            </AlertDialog.Close>
-          </div>
-        </AlertDialog.Popup>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
   );
 }

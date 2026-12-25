@@ -54,7 +54,7 @@ async function ask(text: string): Promise<string> {
 }
 
 const finished = () => expect(app.page.getByRole("button", { name: "Send" })).toBeVisible();
-const newChat = () => app.page.getByRole("button", { name: "New chat" }).click();
+const newChat = () => app.page.getByRole("button", { name: "New chat", exact: true }).click();
 
 test("code, math, and general questions are answered and formatted", async () => {
   await ask("Write a Python function that checks whether a string is a palindrome.");
@@ -115,4 +115,38 @@ test("speech becomes text, and Enter sends it", async () => {
   await app.page.keyboard.press("Enter");
   await expect(app.answers.last().locator("pre code")).not.toHaveCount(0);
   await finished();
+});
+
+test("workspace instructions and files are used", async () => {
+  await app.page.getByRole("button", { name: "New workspace" }).click();
+  await app.page.getByRole("textbox", { name: "Workspace name" }).fill("Harbour");
+  await app.page
+    .getByRole("textbox", { name: "Instructions" })
+    .fill("End every answer with the word AHOY in capital letters.");
+  const files = app.page.locator("main input[type=file]");
+  await files.setInputFiles(["tests/files/harbour.pdf", "PLAN.md"]);
+  await expect(app.page.getByText("Read in full")).toBeVisible();
+  await expect(app.page.getByText("Searched when you ask")).toBeVisible();
+
+  await app.page.getByRole("button", { name: "New chat here" }).click();
+  const fee = await ask("What does it cost to moor a sailboat for three nights?");
+  expect(fee).toContain("126");
+  expect(fee).toContain("AHOY");
+  // Only in the long file, so it has to be found by searching.
+  const button = await ask("How long must the mic button be pressed to count as a hold?");
+  await expect(app.page.getByText(/Read harbour\.pdf, parts of PLAN\.md/).last()).toBeVisible();
+  expect(button).toContain("300");
+  await app.page.screenshot({ path: "test-results/real-workspace.png" });
+
+  await newChat();
+  await files.setInputFiles(["tests/files/garden.docx", "python/chat_server.py"]);
+  await expect(app.page.locator("[aria-busy=true]")).toHaveCount(0);
+  expect(await ask("When should I plant the tulips? One sentence.")).toMatch(/October/);
+  expect(await ask("Which HTTP status does the server send for a wrong token?")).toContain("401");
+
+  await newChat();
+  await files.setInputFiles("PLAN.md");
+  await expect(app.page.locator("[aria-busy=true]")).toHaveCount(0);
+  await ask("Summarize this in three sentences.");
+  await expect(app.page.getByText(/Read parts of PLAN\.md/)).toBeVisible();
 });

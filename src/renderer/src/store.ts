@@ -1,4 +1,5 @@
-import type { AppStatus, AssistantApi, Chat, Message } from "@shared/types";
+import { MAX_FILE_BYTES, MAX_FILES_PER_MESSAGE } from "@shared/files";
+import type { AppStatus, AssistantApi, Chat, FileInfo, Message, Workspace } from "@shared/types";
 import { toast } from "sonner";
 import { create } from "zustand";
 
@@ -12,9 +13,25 @@ const api = window.assistant;
 const NEW_CHAT_DRAFT = "new-chat-draft";
 const THINKING = "thinking";
 
+/** A file added to a message that has not been sent yet. */
+export interface Attachment {
+  /** Made here, because the file has no ID until it has been read. */
+  key: string;
+  name: string;
+  file: FileInfo | null;
+}
+
+export type Page = "chat" | "workspace" | "archive";
+
 interface State {
   status: AppStatus;
   chats: Chat[];
+  workspaces: Workspace[];
+  page: Page;
+  /** The open workspace, or the one that a new chat will belong to. */
+  workspaceId: string | null;
+  /** By chat ID, or under "" for a new chat. */
+  attachments: Record<string, Attachment[]>;
   /** The open chat, or null for a new one that has no messages yet. */
   chatId: string | null;
   messages: Message[];
@@ -33,6 +50,10 @@ export const useStore = create<State>(() => ({
     speech: { state: "starting" },
   },
   chats: [],
+  workspaces: [],
+  page: "chat",
+  workspaceId: null,
+  attachments: {},
   chatId: null,
   messages: [],
   pane: 0,
@@ -53,18 +74,36 @@ export function showError(error: unknown): void {
 export async function connect(): Promise<void> {
   api.onStatus((status) => set({ status }));
   api.onChatsChanged((chats) => set({ chats }));
+  api.onWorkspacesChanged((workspaces) => set({ workspaces }));
   api.onMessage((message) => {
     if (message.chatId !== get().chatId) return;
     set(({ messages }) => ({
       messages: messages.map((old) => (old.id === message.id ? message : old)),
     }));
   });
-  const [status, chats] = await Promise.all([api.getStatus(), api.listChats()]);
-  set({ status, chats });
+  const [status, chats, workspaces] = await Promise.all([
+    api.getStatus(),
+    api.listChats(),
+    api.listWorkspaces(),
+  ]);
+  set({ status, chats, workspaces });
 }
 
-export function newChat(): void {
-  set(({ pane }) => ({ chatId: null, messages: [], pane: pane + 1 }));
+export function newChat(workspaceId: string | null = null): void {
+  set(({ pane }) => ({ page: "chat", workspaceId, chatId: null, messages: [], pane: pane + 1 }));
+}
+
+/** Show a page other than a chat. */
+function openPage(page: Page, workspaceId: string | null): void {
+  set(({ pane }) => ({ page, workspaceId, chatId: null, messages: [], pane: pane + 1 }));
+}
+
+export function openWorkspace(workspaceId: string): void {
+  openPage("workspace", workspaceId);
+}
+
+export function openArchive(): void {
+  openPage("archive", null);
 }
 
 export async function openChat(chatId: string): Promise<void> {
@@ -72,6 +111,8 @@ export async function openChat(chatId: string): Promise<void> {
   const found = await api.openChat(chatId);
   if (!found) return;
   set(({ pane, chats }) => ({
+    page: "chat",
+    workspaceId: found.chat.workspaceId,
     chatId,
     messages: found.messages,
     pane: pane + 1,
@@ -81,10 +122,13 @@ export async function openChat(chatId: string): Promise<void> {
 
 /** Returns false if the message could not be sent. */
 export async function sendMessage(text: string): Promise<boolean> {
-  const { chatId, pane, thinking } = get();
+  const { chatId, pane, thinking, workspaceId } = get();
+  const attached = get().attachments[chatId ?? ""] ?? [];
+  const fileIds = attached.flatMap(({ file }) => (file ? [file.id] : []));
   try {
-    const sent = await api.sendMessage(chatId, text, { thinking });
+    const sent = await api.sendMessage(chatId, { text, fileIds, workspaceId }, { thinking });
     if (chatId === null) localStorage.removeItem(NEW_CHAT_DRAFT);
+    changeAttachments(chatId, (all) => all.filter((one) => !attached.includes(one)));
     // Another chat may have been opened in the meantime.
     if (get().pane === pane) set({ chatId: sent.chat.id, messages: sent.messages });
     return true;
@@ -112,8 +156,88 @@ export async function stopAnswer(): Promise<void> {
 
 export async function deleteChat(chatId: string): Promise<void> {
   await api.deleteChat(chatId);
-  if (get().chatId === chatId) newChat();
+  if (get().chatId === chatId) newChat(get().workspaceId);
   toast("Chat deleted");
+}
+
+export async function archiveChat(chatId: string): Promise<void> {
+  await api.archiveChat(chatId, true);
+  if (get().chatId === chatId) newChat(get().workspaceId);
+  toast("Chat archived", {
+    action: { label: "Undo", onClick: () => void api.archiveChat(chatId, false) },
+  });
+}
+
+export async function moveChat(chatId: string, workspaceId: string | null): Promise<void> {
+  try {
+    await api.moveChat(chatId, workspaceId);
+    if (get().chatId === chatId) set({ workspaceId });
+  } catch (error) {
+    showError(error);
+  }
+}
+
+export async function createWorkspace(name: string): Promise<void> {
+  try {
+    openWorkspace((await api.createWorkspace(name)).id);
+  } catch (error) {
+    showError(error);
+  }
+}
+
+export async function deleteWorkspace(id: string): Promise<void> {
+  await api.deleteWorkspace(id);
+  if (get().workspaceId === id) {
+    // An open chat stays open. It is now in the main list.
+    if (get().chatId) set({ workspaceId: null });
+    else newChat();
+  }
+  toast("Workspace deleted");
+}
+
+/** Returns null, and says why, if the file cannot be used. */
+export async function addFile(workspaceId: string | null, file: File): Promise<FileInfo | null> {
+  try {
+    if (file.size > MAX_FILE_BYTES) throw new Error(`“${file.name}” is larger than 20 MB.`);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return await api.addFile(workspaceId, file.name, bytes);
+  } catch (error) {
+    showError(error);
+    return null;
+  }
+}
+
+function changeAttachments(chatId: string | null, change: (all: Attachment[]) => Attachment[]) {
+  const id = chatId ?? "";
+  set(({ attachments }) => ({
+    attachments: { ...attachments, [id]: change(attachments[id] ?? []) },
+  }));
+}
+
+/** Add files to the message being written in the open chat. */
+export async function attachFiles(files: File[]): Promise<void> {
+  const { chatId, attachments } = get();
+  const room = MAX_FILES_PER_MESSAGE - (attachments[chatId ?? ""]?.length ?? 0);
+  if (files.length > room) toast(`A message can have ${MAX_FILES_PER_MESSAGE} files.`);
+  await Promise.all(
+    files.slice(0, Math.max(room, 0)).map(async (file) => {
+      const key = crypto.randomUUID();
+      changeAttachments(chatId, (all) => [...all, { key, name: file.name, file: null }]);
+      const added = await addFile(null, file);
+      const removed = !get().attachments[chatId ?? ""]?.some((one) => one.key === key);
+      if (added && removed) void api.removeFile(added.id);
+      changeAttachments(chatId, (all) =>
+        added
+          ? all.map((one) => (one.key === key ? { ...one, file: added } : one))
+          : all.filter((one) => one.key !== key),
+      );
+    }),
+  );
+}
+
+export function detachFile({ key, file }: Attachment): void {
+  changeAttachments(get().chatId, (all) => all.filter((one) => one.key !== key));
+  if (file) void api.removeFile(file.id);
 }
 
 export function getDraft(chatId: string | null): string {

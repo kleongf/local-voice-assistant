@@ -15,7 +15,7 @@ A Mac desktop app built with Electron: a sidebar of saved chats, the open conver
 - You can keep many chats, switch between them, and search, rename, and delete them. They are still there after a restart.
 - It opens like any other Mac app, and quitting leaves nothing running.
 
-**Not in version 1:** spoken replies, wake words, image input, running code, reading your files, facts remembered from one chat to another, automatic updates, and distribution to other people.
+**Not in version 1:** spoken replies, wake words, image input, running code, facts remembered from one chat to another, automatic updates, and distribution to other people.
 
 ## Target Mac
 
@@ -141,19 +141,41 @@ The sidebar works much like the Claude app: **New chat** at the top, then a sear
 
 - **Saving is automatic.** Your message is saved when you send it. The answer is saved about once a second while it streams, so a crash loses very little.
 - **Reopening a chat continues it.** The model gets that chat's earlier messages again. The first reply after switching can be slower, because the model may have to reread them.
-- **Chats are separate.** Nothing from one chat is shown to the model in another.
+- **Chats are separate.** Nothing said in one chat is shown to the model in another. Chats in a workspace share its instructions and files, not their messages.
 - **Titles.** A new chat is named from its first message. After the first answer, Qwen suggests a short title, unless you have already renamed it.
 - **One answer at a time.** You can read other chats while an answer finishes in the background, and the sidebar shows which chat is busy. Sending elsewhere waits until it finishes or you stop it, because two answers at once would be slow and use more memory.
+- **Archiving** takes a chat out of the sidebar without deleting it. Search still finds it, and a new message brings it back.
 - **Deleting** asks first, then removes the chat permanently.
 - **Unsent text** is kept separately for each chat. A transcript goes to the chat where you started recording, even if you switch away.
 - **Empty chats** are not saved until the first message.
+
+### Workspaces and files
+
+A workspace is a group of chats that share instructions and files. A chat belongs to one workspace or to none, and can be moved. Deleting a workspace deletes its instructions and files, and its chats go back to the main list.
+
+Files can be added to a workspace, or attached to a message with the paperclip, by dropping, or by pasting. The app reads PDFs (`unpdf`), Word documents (`mammoth`), and any text or code file, up to 20 MB. It keeps only the text, not a copy of the file. Scans and pictures are refused, because the model runs without its vision part.
+
+This Mac reads about 175 tokens per second, so files cannot simply all go into every prompt:
+
+- **Workspace files** go into the system prompt whole, up to about 2,000 tokens in all. The system prompt stays the same between questions, so the model reads it once.
+- **Attached files** go in front of their message whole, up to about 3,000 tokens.
+- **Everything longer** is cut into passages of about 300 tokens and searched for the words of each question, with SQLite's full-text search. The best matches, up to about 1,500 tokens, go in front of that question. When there is nothing to search for, as in "summarize this", the model gets the start of the file.
+- **What was given stays with its message,** so the prompt keeps the same start, and no passage is given twice.
+- **The answer says what was read,** and whether it was only parts of a file.
+
+The search matches words, not meanings, so a question in other words than the file uses can miss. An embedding model would find those, at the cost of more memory and another download.
+
+### Database
 
 The database is `chats.db` in the app's data folder, `~/Library/Application Support/`:
 
 | Table | Main columns |
 |---|---|
-| `chats` | id, title, title_is_custom, draft, created_at, updated_at |
-| `messages` | id, chat_id, position, role, content, thinking, thinking_ms, status, error, trimmed, created_at |
+| `workspaces` | id, name, instructions, created_at |
+| `chats` | id, workspace_id, title, title_is_custom, draft, archived, created_at, updated_at |
+| `messages` | id, chat_id, position, role, content, thinking, thinking_ms, status, error, trimmed, context, sources, created_at |
+| `files` | id, name, size, tokens, workspace_id or message_id, created_at |
+| `passages`, `passages_fts` | The text of the files in pieces, and its index |
 | `messages_fts` | Full-text index of message content, for search |
 
 `status` is `waiting`, `streaming`, `done`, `stopped`, or `error`. Any message still marked `waiting` or `streaming` at launch is changed to `stopped`. Schema changes are numbered with SQLite's `user_version`, and the file is copied before each upgrade.
@@ -185,7 +207,11 @@ src/
     models.ts        start, restart, and stop the two models
     llm.ts           prompts, history limit, streaming
     assistant.ts     one answer at a time, saving, titles
-    db.ts            save, load, and search chats
+    context.ts       which files, and which parts of them, the model gets
+    passages.ts      cut texts into passages, pick words to search for
+    extract.ts       text out of PDFs, Word documents, and text files
+    read-file.ts     run extract.ts in its own thread
+    db.ts            save, load, and search chats, workspaces, and files
     config.ts        system prompt, limits, sampling
   preload/index.ts   the API the window may use
   renderer/src/
@@ -194,7 +220,7 @@ src/
     press.ts         click or hold
     recorder.ts      microphone to 16 kHz samples
     shortcuts.ts     keys that work everywhere in the window
-    components/      sidebar, chat, text box, mic button, Markdown
+    components/      sidebar, chat, workspace, archive, text box, mic button, Markdown
     beautiful-ui/    design tokens and one component, copied from Beautiful UI
 python/
   chat_server.py     Qwen server, with a token, exits when the app does
