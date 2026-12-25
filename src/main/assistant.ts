@@ -40,8 +40,9 @@ import {
   type TokensUsed,
 } from "./llm";
 import { ProjectAnswer } from "./project/answer";
-import { MAX_PROJECT_ROUNDS, MODE_PROMPTS, NEW_PROJECT, UNDONE } from "./project/modes";
+import { MAX_PROJECT_ROUNDS, MODE_PROMPTS, NEW_PROJECT, NO_HOME, UNDONE } from "./project/modes";
 import type { Projects } from "./project/projects";
+import { wantedHome } from "./project/run";
 import { runTool, TOOLS } from "./tools";
 
 interface Job {
@@ -510,7 +511,13 @@ export class Assistant {
               break;
             }
             if (!project) await this.artifacts.copyTo(job.chatId, chatFolder);
-            steps.push(await worker.run(call, at, round));
+            const step = await worker.run(call, at, round);
+            const command = step.project?.command;
+            // The system prompt says so too, but the model often forgets it.
+            if (!project && command && step.project?.state === "done" && wantedHome(command)) {
+              step.result += `\n${NO_HOME}`;
+            }
+            steps.push(step);
             if (this.closed) return false;
             if (!project) await this.artifacts.takeFrom(job.chatId, chatFolder);
             continue;

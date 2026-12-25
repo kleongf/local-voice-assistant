@@ -41,7 +41,9 @@ async function ask(text: string): Promise<void> {
 
 /** The newest file, read through the link that the panel shows. */
 async function file(): Promise<{ name: string; content: string }> {
-  const url = await app.page.locator("aside iframe").getAttribute("src");
+  const src = await app.page.locator("aside iframe").getAttribute("src");
+  // The panel adds its colors after a #.
+  const url = src!.split("#")[0];
   const found = (await (await fetch(`${url}/data`)).json()) as { name: string; content: string };
   console.log(`--- ${found.name}\n${found.content}\n---`);
   return found;

@@ -569,6 +569,19 @@ describe("The terminal of an ordinary chat", () => {
     await vi.waitFor(() => expect(existsSync(join(folder, "chats", chat.id))).toBe(false));
   });
 
+  test("says where to go if a command could not see the user's own files", async () => {
+    const { chat } = assistant.send(null, say("list my downloads"), quick);
+    (await call(0)).finish(false, run("ls ~/no-such-folder"));
+    assistant.decide(chat.id, (await asks(chat.id)).id, "once");
+    expect((await call(1)).prompt.at(-1)!.content).toContain("Work in a folder");
+    // A command that fails for another reason does not need it.
+    calls[1]!.finish(false, run("ls no-such-file"));
+    assistant.decide(chat.id, (await asks(chat.id)).id, "once");
+    expect((await call(2)).prompt.at(-1)!.content).not.toContain("Work in a folder");
+    calls[2]!.finish();
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+  });
+
   test("a link made by a command is neither read nor written through", async () => {
     const { chat } = assistant.send(null, say("hi"), quick);
     await artifacts.write(chat.id, "a.txt", "mine");

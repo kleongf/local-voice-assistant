@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
+import type { ToolStep } from "@shared/types";
 import stripAnsi from "strip-ansi";
 import { MAX_RESULT_LENGTH } from "./files";
 
@@ -16,6 +17,8 @@ export interface CommandResult {
   exitCode: number | null;
   timedOut: boolean;
 }
+
+type ToolCommand = NonNullable<NonNullable<ToolStep["project"]>["command"]>;
 
 /** The only settings that a command is given, so that it sees no passwords. */
 const PASSED_ON = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "SHELL", "TMPDIR"];
@@ -175,6 +178,14 @@ export function shortenMiddle(text: string, limit: number): string {
   const half = Math.floor(limit / 2);
   const left = text.length - 2 * half;
   return `${text.slice(0, half)}\n[${left} characters are not shown.]\n${text.slice(-half)}`;
+}
+
+/** True if it looks like a command failed because it wanted the user's own files. */
+export function wantedHome({ command, output, exitCode }: ToolCommand): boolean {
+  // This is what macOS says about a file that the sandbox hides.
+  if (output.includes("Operation not permitted")) return true;
+  const home = /(^|[\s"'=:])~(\/|\s|$)|\$\{?HOME\b/.test(command) || command.includes(homedir());
+  return exitCode !== 0 && home;
 }
 
 /** What the model is told about a command. */
