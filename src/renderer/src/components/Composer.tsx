@@ -61,7 +61,7 @@ export default function Composer({ pane }: { pane: number }) {
 
   return (
     <DropArea onFiles={attach} className="mx-auto w-full max-w-180 px-5 pb-3">
-      <ComposerPrimitive.Root className="flex flex-col gap-1.5 rounded-[14px] border border-line bg-surface p-1.5 shadow-card transition-[border-color] duration-150 focus-within:border-accent">
+      <ComposerPrimitive.Root className="text-box flex flex-col gap-1.5 rounded-[14px] border border-line bg-surface p-1.5 shadow-card transition-[border-color] duration-150 focus-within:border-accent">
         <Attachments />
         <ComposerPrimitive.Input
           ref={input}
@@ -89,7 +89,6 @@ export default function Composer({ pane }: { pane: number }) {
           }
           className="min-h-7 w-full resize-none bg-transparent px-2 py-1.5 text-(length:--text) leading-[1.45] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3"
         />
-        <WorkBar />
         <div className="flex items-center gap-1">
           <FilePicker
             onFiles={attach}
@@ -103,6 +102,7 @@ export default function Composer({ pane }: { pane: number }) {
             <ThinkingToggle />
             <MakeFileToggle />
             <WebToggle />
+            <WorkBar />
           </div>
           <ContextMeter />
           <MicButton />
@@ -220,10 +220,10 @@ function ThinkingToggle() {
     <Toggle
       on={thinking}
       onClick={() => setThinking(!thinking)}
+      name="Think first"
       title="Work through the problem before answering. This is slower, and better for hard questions."
     >
       <Lightbulb size={14} />
-      Think first
     </Toggle>
   );
 }
@@ -236,10 +236,10 @@ function MakeFileToggle() {
     <Toggle
       on={on}
       onClick={toggleMakeFile}
+      name="Make a file"
       title="Save the next answer as a file, such as a document or a web page. Changing a file later works without this."
     >
       <FilePlus size={14} />
-      Make a file
     </Toggle>
   );
 }
@@ -250,27 +250,29 @@ function WebToggle() {
     <Toggle
       on={web}
       onClick={() => setWeb(!web)}
+      name="Web"
       title="Lets the model search with DuckDuckGo and read web pages when it needs to. The words it searches for leave your Mac, and the chat shows them."
     >
       <Globe size={14} />
-      Web
     </Toggle>
   );
 }
 
 interface ToggleProps {
   on: boolean;
+  name: string;
   title: string;
   onClick: () => void;
   children: ReactNode;
 }
 
-function Toggle({ on, title, onClick, children }: ToggleProps) {
+function Toggle({ on, name, title, onClick, children }: ToggleProps) {
   return (
     <button
       type="button"
+      aria-label={name}
       aria-pressed={on}
-      title={title}
+      title={`${name}: ${title}`}
       onClick={onClick}
       className={clsx(
         "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors duration-150",
@@ -278,6 +280,7 @@ function Toggle({ on, title, onClick, children }: ToggleProps) {
       )}
     >
       {children}
+      <span className="name">{name}</span>
     </button>
   );
 }

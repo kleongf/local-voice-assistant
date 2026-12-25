@@ -284,11 +284,6 @@ export interface AssistantApi {
   deleteWorkspace(id: string): Promise<void>;
   /** Lets the user pick the project folder of a workspace. */
   chooseFolder(workspaceId: string): Promise<void>;
-  /**
-   * Lets the user pick a project folder for a chat, or for a new one. Returns
-   * the workspace it is now in, or null if none was picked.
-   */
-  workInFolder(chatId: string | null, workspaceId: string | null): Promise<string | null>;
   /** The folder itself stays as it is. */
   removeFolder(workspaceId: string): Promise<void>;
 
