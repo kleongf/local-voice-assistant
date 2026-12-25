@@ -19,7 +19,7 @@ import { Projects } from "../../src/main/project/projects";
 import { ChatStore } from "../../src/main/db";
 import type { AnswerEvents, PromptMessage } from "../../src/main/llm";
 import * as llm from "../../src/main/llm";
-import { MAKE_FILE, type ToolCall } from "../../src/main/tools";
+import { MAKE_FILE, type ToolCall, withoutHeredoc } from "../../src/main/tools";
 
 /** One request to the pretend model, answered by the test. */
 interface Call {
@@ -196,7 +196,11 @@ describe("Assistant", () => {
     const second = await call(1);
     expect(second.prompt.slice(-2)).toMatchObject([
       { role: "assistant", content: "I will make it.", tool_calls: [{ id: "a" }] },
-      { role: "tool", content: "Saved list.md. The user can see it.", tool_call_id: "a" },
+      {
+        role: "tool",
+        content: "Saved list.md. The user can open it from its card in the chat.",
+        tool_call_id: "a",
+      },
     ]);
     const edit = { name: "list.md", old_text: "milk", new_text: "$& eggs" };
     second.finish(false, [
@@ -236,14 +240,15 @@ describe("Assistant", () => {
     const { chat } = assistant.send(null, say("reverse a string"), quick);
     const first = await call(0);
     expect(first.prompt.at(-1)!.content).toBe("reverse a string");
-    first.finish(false, write("reverse.py", "print(1)"));
+    const command = "cat > reverse.py << 'EOF'\nprint(1)\nEOF";
+    first.finish(false, [{ id: "a", name: "run_command", arguments: JSON.stringify({ command }) }]);
     expect((await call(1)).prompt.at(-1)!.content).toContain("“Make a file” is off");
     calls[1]!.finish();
     await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
     expect(last(chat.id).steps).toMatchObject([{ failed: false, artifactId: null }]);
     expect(store.listArtifacts(chat.id)).toEqual([]);
     const placed = join(folder, "chats", chat.id, "reverse.py");
-    expect(readFileSync(placed, "utf8")).toBe("print(1)");
+    expect(readFileSync(placed, "utf8")).toBe("print(1)\n");
 
     // With the switch on, answering again makes the file.
     assistant.answerAgain(chat.id, file);
@@ -266,6 +271,32 @@ describe("Assistant", () => {
     change.finish(false, write("reverse.py", "print(3)"));
     expect((await call(6)).prompt.at(-1)!.content).toContain("Saved reverse.py");
     expect((await artifacts.readByName(chat.id, "reverse.py")).content).toBe("print(3)");
+  });
+
+  test("a command that only writes a file counts as write_file", () => {
+    const run = (command: string): ToolCall => ({
+      id: "a",
+      name: "run_command",
+      arguments: JSON.stringify({ command, destructive: true }),
+    });
+    const writes = (command: string) => {
+      const { name, arguments: given } = withoutHeredoc(run(command));
+      return name === "write_file" ? (JSON.parse(given) as object) : null;
+    };
+    const wanted = { name: "a.js", content: "let a = `$1`;\n\nb();\n" };
+    expect(writes("cat > a.js << 'EOF'\nlet a = `$1`;\n\nb();\nEOF")).toEqual(wanted);
+    expect(writes("cat <<\"END\" > 'a.js'\nlet a = `$1`;\n\nb();\nEND\n")).toEqual(wanted);
+    expect(writes("cat > a.txt << EOF\nplain\nEOF")).toEqual({ name: "a.txt", content: "plain\n" });
+    for (const command of [
+      "cat > a.txt << EOF\n$HOME\nEOF",
+      "cat > a.js << 'EOF'\nb();\nEOF\nnode a.js",
+      "cat >> a.js << 'EOF'\nb();\nEOF",
+      "cat > ../a.js << 'EOF'\nb();\nEOF",
+      "cat > a.js << 'EOF'\nb();",
+      "cat a.js",
+    ]) {
+      expect(writes(command)).toBeNull();
+    }
   });
 
   test("a model that never stops using tools is stopped", async () => {

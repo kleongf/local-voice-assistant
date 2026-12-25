@@ -20,6 +20,9 @@ export default function ArtifactCard({ step }: { step: ToolStep }) {
     return (
       <div className="my-2">
         <FileContent name={name} content={content} />
+        <p className="mt-1.5 text-[12.5px] text-ink-3">
+          Not saved as a file, because “Make a file” was off.
+        </p>
       </div>
     );
   }

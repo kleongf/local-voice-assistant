@@ -43,7 +43,7 @@ import { ProjectAnswer } from "./project/answer";
 import { MAX_PROJECT_ROUNDS, MODE_PROMPTS, NEW_PROJECT, NO_HOME, UNDONE } from "./project/modes";
 import type { Projects } from "./project/projects";
 import { wantedHome } from "./project/run";
-import { MAKE_FILE, runTool, TOOLS } from "./tools";
+import { MAKE_FILE, runTool, TOOLS, withoutHeredoc } from "./tools";
 
 interface Job {
   chatId: string;
@@ -498,7 +498,8 @@ export class Assistant {
         message.content = message.content.trimEnd();
         const at = message.content.length;
         const steps: ToolStep[] = [];
-        for (const call of calls) {
+        for (const asked of calls) {
+          const call = project ? asked : withoutHeredoc(asked);
           abort.signal.throwIfAborted();
           if (!project && call.name === "run_command") {
             await this.projects.chatFolder(job.chatId);
