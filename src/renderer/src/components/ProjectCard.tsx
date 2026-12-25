@@ -129,7 +129,7 @@ function Question({ step }: { step: ToolStep }) {
       aria-label="Allow this?"
       className="flex flex-wrap items-center gap-2 border-t border-line bg-inset px-3 py-2.5"
     >
-      <p className="min-w-50 flex-1 text-[12.5px] text-ink-2">
+      <p className="min-w-40 flex-1 text-[12.5px] text-ink-2">
         {command && (
           <strong
             className={clsx(
@@ -142,33 +142,35 @@ function Question({ step }: { step: ToolStep }) {
         )}
         {reason}
       </p>
-      <button
-        type="button"
-        disabled={sent}
-        onClick={() => decide("no")}
-        className="h-8 rounded-control px-3 font-medium shadow-btn hover:bg-hover disabled:opacity-50"
-      >
-        Don’t allow
-      </button>
-      {canAlways && (
+      <div className="ml-auto flex flex-wrap gap-2">
         <button
           type="button"
           disabled={sent}
-          title="Runs exactly this command without asking from now on, in every chat of this workspace, even if the files it uses change."
-          onClick={() => decide("always")}
+          onClick={() => decide("no")}
           className="h-8 rounded-control px-3 font-medium shadow-btn hover:bg-hover disabled:opacity-50"
         >
-          Always allow
+          Don’t allow
         </button>
-      )}
-      <button
-        type="button"
-        disabled={sent}
-        onClick={() => decide("once")}
-        className="h-8 rounded-control bg-accent-fill px-3 font-medium text-on-accent hover:opacity-90 disabled:opacity-50"
-      >
-        {command ? "Run it" : "Allow"}
-      </button>
+        {canAlways && (
+          <button
+            type="button"
+            disabled={sent}
+            title="Runs exactly this command without asking from now on, in every chat of this workspace, even if the files it uses change."
+            onClick={() => decide("always")}
+            className="h-8 rounded-control px-3 font-medium shadow-btn hover:bg-hover disabled:opacity-50"
+          >
+            Always allow
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={sent}
+          onClick={() => decide("once")}
+          className="h-8 rounded-control bg-accent-fill px-3 font-medium text-on-accent hover:opacity-90 disabled:opacity-50"
+        >
+          {command ? "Run it" : "Allow"}
+        </button>
+      </div>
     </div>
   );
 }

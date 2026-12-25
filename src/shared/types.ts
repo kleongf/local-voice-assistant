@@ -15,7 +15,7 @@ export interface Chat {
   workspaceId: string | null;
   /** Kept, but out of the way. */
   archived: boolean;
-  /** For chats in a workspace with a project folder. */
+  /** The mode only matters in a workspace with a project folder. */
   work: Work;
   /** The answer waits until the user allows something. */
   asking: boolean;
@@ -300,6 +300,8 @@ export interface AssistantApi {
   /** An artifact was made, changed, or uploaded. */
   onArtifactsChanged(listener: () => void): () => void;
   showArtifactInFolder(artifactId: string): Promise<void>;
+  /** Where the commands of a chat without a project run. */
+  showChatFolder(chatId: string): Promise<void>;
 
   askForMicrophone(): Promise<boolean>;
   openMicrophoneSettings(): Promise<void>;

@@ -13,48 +13,56 @@ export const MODES: { value: WorkMode; label: string; title: string }[] = [
   },
 ];
 
-const APPROVALS = [
-  { value: "ask", label: "Ask for edits", title: "Asks before every change and every command." },
-  {
-    value: "auto",
-    label: "Auto",
-    title: "Goes ahead, and stops at commands that may be destructive or that it can’t judge.",
-  },
-] as const;
+type Approvals = { value: "ask" | "auto"; label: string; title: string }[];
 
-/** How the open chat works on its project, or the way to give it one. */
+const AUTO: Approvals[number] = {
+  value: "auto",
+  label: "Auto",
+  title: "Goes ahead, and stops at commands that may be destructive or that it can’t judge.",
+};
+const PROJECT_APPROVALS: Approvals = [
+  { value: "ask", label: "Ask for edits", title: "Asks before every change and every command." },
+  AUTO,
+];
+/** Files made in such a chat are its own, so only commands are asked about. */
+const CHAT_APPROVALS: Approvals = [
+  { value: "ask", label: "Ask first", title: "Asks before every command." },
+  AUTO,
+];
+
+/** How much the open chat may do by itself, and on what. */
 export default function WorkBar() {
   const folder = useProject();
   const work = useStore(
     ({ chats, chatId, newWork }) => chats.find(({ id }) => id === chatId)?.work ?? newWork,
   );
-  if (!folder) {
-    return (
-      <button
-        type="button"
-        title="Lets this chat read and change the files of a project, and run commands in it"
-        onClick={() => void workInFolder()}
-        className="flex h-7 items-center gap-1.5 self-start rounded-[8px] px-2 text-[12px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink"
-      >
-        <FolderCode size={14} />
-        Work in a folder
-      </button>
-    );
-  }
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <Choices
-        label="Mode"
-        value={work.mode}
-        choices={MODES}
-        onChange={(mode) => void setWork({ ...work, mode })}
-      />
+      {folder && (
+        <Choices
+          label="Mode"
+          value={work.mode}
+          choices={MODES}
+          onChange={(mode) => void setWork({ ...work, mode })}
+        />
+      )}
       <Choices
         label="Approvals"
         value={work.auto ? "auto" : "ask"}
-        choices={[...APPROVALS]}
+        choices={folder ? PROJECT_APPROVALS : CHAT_APPROVALS}
         onChange={(value) => void setWork({ ...work, auto: value === "auto" })}
       />
+      {!folder && (
+        <button
+          type="button"
+          title="Lets this chat read and change the files of a project, and run commands in it"
+          onClick={() => void workInFolder()}
+          className="flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink"
+        >
+          <FolderCode size={14} />
+          Work in a folder
+        </button>
+      )}
     </div>
   );
 }

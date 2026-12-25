@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { extension, MAX_ARTIFACT_BYTES, type StoredArtifact } from "@shared/artifact-pages";
 import type { Artifact } from "@shared/types";
@@ -118,6 +118,28 @@ export class Artifacts {
     );
   }
 
+  /** Put a chat's files where its commands can use them. */
+  async copyTo(chatId: string, folder: string): Promise<void> {
+    for (const row of this.store.listArtifacts(chatId)) {
+      const artifact = await this.read(row.id);
+      if (!artifact) continue;
+      const path = join(folder, row.name);
+      if ((await readPlainFile(path)) === artifact.content) continue;
+      // A command may have put a link there, which must not be written through.
+      await rm(path, { recursive: true, force: true });
+      await writeFile(path, artifact.content, { flag: "wx" });
+    }
+  }
+
+  /** Keep what a command changed in the files it was given. */
+  async takeFrom(chatId: string, folder: string): Promise<void> {
+    for (const row of this.store.listArtifacts(chatId)) {
+      const content = await readPlainFile(join(folder, row.name));
+      if (content === null || content === (await this.read(row.id))?.content) continue;
+      await this.write(chatId, row.name, content);
+    }
+  }
+
   /**
    * Bring the cloud up to date, and finish deleting artifacts whose chat is
    * gone. What fails is tried again later, also after a restart.
@@ -177,6 +199,17 @@ export class Artifacts {
     this.closed = true;
     if (this.retry) clearTimeout(this.retry);
   }
+}
+
+/**
+ * Null if it is not a file of text that belongs there. A command could make a
+ * link to something private, which could then end up at a public address.
+ */
+async function readPlainFile(path: string): Promise<string | null> {
+  const info = await lstat(path).catch(() => null);
+  if (!info?.isFile() || info.nlink > 1 || info.size > MAX_ARTIFACT_BYTES) return null;
+  const bytes = await readFile(path);
+  return bytes.includes(0) ? null : bytes.toString("utf8");
 }
 
 /** Keep a name from the model inside its folder and usable in Finder. */

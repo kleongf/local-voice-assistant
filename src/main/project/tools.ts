@@ -1,5 +1,5 @@
 import type { WorkMode } from "@shared/types";
-import type { ToolCall } from "../tools";
+import { commandTool, type ToolCall } from "../tools";
 import { ProjectError, type ProjectFiles } from "./files";
 import { judgeCommand, type Verdict } from "./judge";
 import { type CommandResult, describeResult, runCommand } from "./run";
@@ -39,13 +39,7 @@ export const PROJECT_TOOLS = [
     path,
     content: { type: "string", description: "The whole file" },
   }),
-  tool("run_command", "Run one shell command in the project folder, and get its output.", {
-    command: { type: "string", description: "For bash. It cannot ask questions while it runs" },
-    destructive: {
-      type: "boolean",
-      description: "true if it could delete, overwrite, or undo something",
-    },
-  }),
+  commandTool("the project folder"),
 ];
 
 export type Action =

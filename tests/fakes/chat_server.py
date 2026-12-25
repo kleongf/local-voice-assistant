@@ -38,6 +38,12 @@ PROJECT_CALLS = {
     "write the report": [
         ("run_command", {"command": "node report.js", "destructive": False}),
     ],
+    "count the lines": [
+        ("write_file", {"name": "notes.md", "content": "one\ntwo\n"}),
+        ("run_command", {"command": "wc -l notes.md", "destructive": False}),
+        ("run_command", {"command": "echo three >> notes.md; echo hi > new.txt",
+                         "destructive": False}),
+    ],
     "just change it": [
         ("edit_file", {"path": "hello.txt", "old_text": "Helo", "new_text": "Hello"}),
     ],
@@ -77,9 +83,11 @@ class Handler(BaseHTTPRequestHandler):
         finish = "stop"
         asked = max(i for i, m in enumerate(messages) if m["role"] == "user")
         tools = [tool["function"]["name"] for tool in body.get("tools") or []]
+        did_project_call = False
         if "run_command" in tools:
             question = messages[asked]["content"]
             calls = next((c for words, c in PROJECT_CALLS.items() if words in question), [])
+            did_project_call = bool(calls)
             done = sum(m["role"] == "tool" for m in messages[asked:])
             if done < len(calls):
                 name, arguments = calls[done]
@@ -89,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
         call = next((c for words, c in TOOL_CALLS.items() if words in text), None)
         if messages[-1]["role"] == "tool":
-            answer = "I am done." if "run_command" in tools else "The file is ready."
+            answer = "I am done." if did_project_call or "search_files" in tools else "The file is ready."
         elif call and body.get("tools"):
             for written in range(1, 2000 if "slowly" in text else 40):
                 self.write(f": keepalive {written}/0")
