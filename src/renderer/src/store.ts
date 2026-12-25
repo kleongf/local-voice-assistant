@@ -26,6 +26,7 @@ declare global {
 const api = window.assistant;
 const NEW_CHAT_DRAFT = "new-chat-draft";
 const THINKING = "thinking";
+const WEB = "web";
 
 /** A file added to a message that has not been sent yet. */
 export interface Attachment {
@@ -59,6 +60,8 @@ interface State {
   /** Settings cover the page that is open, which comes back afterwards. */
   settingsOpen: boolean;
   thinking: boolean;
+  /** The model may use the web. */
+  web: boolean;
   /**
    * The next answer may make a file. By chat ID, or under "" for a new chat.
    * Sending turns it off again, so that it is not forgotten.
@@ -91,6 +94,7 @@ export const useStore = create<State>(() => ({
   sidebarOpen: window.innerWidth >= 720,
   settingsOpen: false,
   thinking: localStorage.getItem(THINKING) === "true",
+  web: localStorage.getItem(WEB) !== "false",
   makeFile: {},
   context: null,
   newWork: FIRST_WORK,
@@ -241,8 +245,8 @@ export async function openChat(chatId: string): Promise<void> {
 }
 
 function answerOptions(chatId: string | null): AnswerOptions {
-  const { thinking, makeFile } = get();
-  return { thinking, makeFile: makeFile[chatId ?? ""] ?? false };
+  const { thinking, makeFile, web } = get();
+  return { thinking, makeFile: makeFile[chatId ?? ""] ?? false, web };
 }
 
 /** Returns false if the message could not be sent. */
@@ -419,6 +423,11 @@ export function saveDraft(chatId: string | null, text: string): void {
 export function setThinking(thinking: boolean): void {
   localStorage.setItem(THINKING, String(thinking));
   set({ thinking });
+}
+
+export function setWeb(web: boolean): void {
+  localStorage.setItem(WEB, String(web));
+  set({ web });
 }
 
 function setMakeFile(chatId: string | null, on: boolean): void {

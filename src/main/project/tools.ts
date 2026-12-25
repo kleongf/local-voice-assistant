@@ -1,5 +1,5 @@
 import type { WorkMode } from "@shared/types";
-import { commandTool, type ToolCall } from "../tools";
+import { commandTool, type ToolCall, WEB_TOOLS } from "../tools";
 import { ProjectError, type ProjectFiles } from "./files";
 import { judgeCommand, type Verdict } from "./judge";
 import { type CommandResult, describeResult, runCommand } from "./run";
@@ -40,6 +40,7 @@ export const PROJECT_TOOLS = [
     content: { type: "string", description: "The whole file" },
   }),
   commandTool("the project folder"),
+  ...WEB_TOOLS,
 ];
 
 export type Action =

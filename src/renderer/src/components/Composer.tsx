@@ -1,6 +1,6 @@
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import clsx from "clsx";
-import { ArrowUp, FilePlus, Lightbulb, Paperclip, Square } from "lucide-react";
+import { ArrowUp, FilePlus, Globe, Lightbulb, Paperclip, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useSettings } from "../settings";
@@ -11,6 +11,7 @@ import {
   getDraft,
   saveDraft,
   setThinking,
+  setWeb,
   toggleMakeFile,
   useProject,
   useStore,
@@ -100,6 +101,7 @@ export default function Composer({ pane }: { pane: number }) {
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
             <ThinkingToggle />
             <MakeFileToggle />
+            <WebToggle />
             <WorkBar />
           </div>
           <ContextMeter />
@@ -242,6 +244,20 @@ function MakeFileToggle() {
   );
 }
 
+function WebToggle() {
+  const web = useStore((state) => state.web);
+  return (
+    <Toggle
+      on={web}
+      onClick={() => setWeb(!web)}
+      name="Web"
+      title="Lets the model search with DuckDuckGo and read web pages when it needs to. The words it searches for leave your Mac, and the chat shows them."
+    >
+      <Globe size={14} />
+    </Toggle>
+  );
+}
+
 interface ToggleProps {
   on: boolean;
   name: string;
@@ -259,7 +275,7 @@ function Toggle({ on, name, title, onClick, children }: ToggleProps) {
       title={`${name}: ${title}`}
       onClick={onClick}
       className={clsx(
-        "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium transition-colors duration-150",
+        "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors duration-150",
         on ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
       )}
     >

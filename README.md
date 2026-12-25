@@ -1,6 +1,6 @@
 # Local Voice Assistant
 
-A small Electron desktop app for coding, questions, and math that runs its models entirely on an Apple Silicon Mac. Type, or talk by clicking or holding the mic button. Answers stream in with formatted code and equations. Chats are saved on your Mac, so you can switch between them and pick up where you left off.
+A small Electron desktop app for coding, questions, and math that runs its models entirely on an Apple Silicon Mac. It only goes online to look things up, and you can turn that off. Type, or talk by clicking or holding the mic button. Answers stream in with formatted code and equations. Chats are saved on your Mac, so you can switch between them and pick up where you left off.
 
 - **Chat model:** [Qwen3.5-4B, 4-bit MLX](https://huggingface.co/mlx-community/Qwen3.5-4B-MLX-4bit)
 - **Speech to text:** [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), through its [MLX conversion](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3)
@@ -25,6 +25,14 @@ To work on your own files, open a workspace, or make one, and click **Choose fol
 **Always allow** lets one command, such as `node report.js`, run without asking from now on. The workspace's page lists these commands, and you can remove them there. Commands that may be destructive always ask.
 
 Commands can only write inside the project and a temporary folder, cannot read the rest of your home folder, and have no internet. **Undo** under an answer puts the files back that it changed. It does not undo Git commits, or changes in folders such as `node_modules`.
+
+## Web
+
+The model can search the web with DuckDuckGo and read pages when a question needs it, or when you ask it to look something up. You can also name a page, as in "read example.com/news". Each search and page is shown in the chat, with exactly what was sent.
+
+This is the only part of a chat that leaves your Mac: the words it searches for, and visits to the pages it reads. Click **Web** under the text box to turn it off. Everything else works offline.
+
+Text from a web page could try to trick the model. So once a chat has read something from the web, it asks before every command and every change to your files, even in Auto. Start a new chat to go back to normal.
 
 ## Settings
 

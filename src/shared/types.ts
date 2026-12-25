@@ -85,6 +85,27 @@ export interface ProjectStep {
   };
 }
 
+/** A page that a search has found. */
+export interface WebResult {
+  title: string;
+  url: string;
+}
+
+/** What a tool call does on the web, for the user to see. */
+export interface WebStep {
+  state: "running" | "done" | "failed" | "stopped";
+  /** For a search, the words that were sent. */
+  query?: string;
+  results?: WebResult[];
+  /** For a page. */
+  url?: string;
+  title?: string;
+  /** The model got only parts of the page. */
+  part?: boolean;
+  /** Why it failed. */
+  problem?: string;
+}
+
 export type Decision = "no" | "once" | "always";
 
 export interface FileChange {
@@ -114,6 +135,8 @@ export interface ToolStep {
   round: number;
   /** Only for the tools of a project. */
   project?: ProjectStep;
+  /** Only for searching the web and reading pages. */
+  web?: WebStep;
 }
 
 /** A file the model made. */
@@ -211,6 +234,8 @@ export interface AnswerOptions {
   thinking: boolean;
   /** The model may make new files. It can always change those it has made. */
   makeFile: boolean;
+  /** The model may search the web and read pages. */
+  web: boolean;
 }
 
 export type ModelState =
