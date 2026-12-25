@@ -210,6 +210,7 @@ A character drawn with three.js stands above the empty chat, or at the bottom of
 
 - **To add a character,** build it in `characters.ts` from the same skeleton and face, and name it in `AVATARS` in `shared/settings.ts`. It then appears in the settings.
 - **It shares the graphics chip with the models,** so it draws 30 frames a second at most, and 15 while the model works. It draws none once nothing has happened for 45 seconds, or about 2 seconds after the window loses the focus.
+- **Its cost:** on the M2 Air, answers came at 24.2 characters a second with it and 24.7 without, over three rounds each. That is less than the rounds differed among themselves. The Mac was busy with other work, so this has not been measured on a quiet one.
 - **When hidden,** it gives back its graphics memory. If it is hidden at launch, its code is never loaded.
 - **With less motion** chosen in macOS, it changes its pose but does not move by itself.
 
