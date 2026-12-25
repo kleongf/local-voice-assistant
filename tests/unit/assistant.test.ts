@@ -1,4 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Message, WorkMode } from "@shared/types";
@@ -60,7 +68,7 @@ beforeEach(() => {
     onChange: () => {},
     log: () => {},
   });
-  const projects = new Projects(folder, join(folder, "restore"), rgPath);
+  const projects = new Projects(folder, join(folder, "restore"), join(folder, "chats"), rgPath);
   assistant = new Assistant(
     store,
     artifacts,
@@ -523,6 +531,60 @@ describe("Assistant", () => {
   });
 });
 
+describe("The terminal of an ordinary chat", () => {
+  const run = (command: string): ToolCall[] => [
+    {
+      id: "x",
+      name: "run_command",
+      arguments: JSON.stringify({ command, destructive: false }),
+    },
+  ];
+  const asks = (chatId: string) =>
+    vi.waitFor(() => {
+      const step = last(chatId).steps.at(-1);
+      if (step?.project?.state !== "asking") throw new Error("It does not ask.");
+      return step;
+    });
+
+  test("asks, runs in the chat's own folder, and shares its files", async () => {
+    const { chat } = assistant.send(null, say("make and count"), quick);
+    const given = { name: "a.txt", content: "one\n" };
+    (await call(0)).finish(false, [
+      { id: "w", name: "write_file", arguments: JSON.stringify(given) },
+    ]);
+    (await call(1)).finish(false, run("cat a.txt; echo two >> a.txt; echo x > b.txt"));
+    const step = await asks(chat.id);
+    expect(step.project!.canAlways).toBeUndefined();
+    assistant.decide(chat.id, step.id, "always");
+    expect((await call(2)).prompt.at(-1)!.content).toContain("one");
+    expect((await artifacts.readByName(chat.id, "a.txt")).content).toBe("one\ntwo\n");
+    calls[2]!.finish();
+    await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
+    expect(last(chat.id).changes!.files).toEqual([
+      { path: "a.txt", kind: "changed" },
+      { path: "b.txt", kind: "added" },
+    ]);
+    expect(existsSync(join(folder, "chats", chat.id, "b.txt"))).toBe(true);
+    assistant.delete(chat.id);
+    await vi.waitFor(() => expect(existsSync(join(folder, "chats", chat.id))).toBe(false));
+  });
+
+  test("a link made by a command is neither read nor written through", async () => {
+    const { chat } = assistant.send(null, say("hi"), quick);
+    await artifacts.write(chat.id, "a.txt", "mine");
+    const place = join(folder, "place");
+    const secret = join(folder, "secret");
+    mkdirSync(place);
+    writeFileSync(secret, "secret");
+    symlinkSync(secret, join(place, "a.txt"));
+    await artifacts.takeFrom(chat.id, place);
+    expect((await artifacts.readByName(chat.id, "a.txt")).content).toBe("mine");
+    await artifacts.copyTo(chat.id, place);
+    expect(readFileSync(secret, "utf8")).toBe("secret");
+    expect(readFileSync(join(place, "a.txt"), "utf8")).toBe("mine");
+  });
+});
+
 describe("Assistant in a project", () => {
   let project: string;
   let workspaceId: string;
@@ -665,7 +727,7 @@ describe("Assistant in a project", () => {
     const { chat } = assistant.send(null, say("run ls"), quick);
     const first = await call(0);
     expect(first.prompt[0]!.content).toContain("Work in a folder");
-    first.say("I cannot do that here.");
+    first.say("Click it.");
     first.finish();
     await vi.waitFor(() => expect(last(chat.id).status).toBe("done"));
     expect(assistant.workIn(project, chat.id, null)).toBe(workspaceId);

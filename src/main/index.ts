@@ -257,6 +257,7 @@ function main(): void {
   const projects = new Projects(
     dataFolder,
     join(dataFolder, "restore"),
+    join(dataFolder, "chats"),
     app.isPackaged
       ? join(process.resourcesPath, "rg")
       : join(
@@ -443,6 +444,10 @@ function main(): void {
     compactChat: (id) => assistant.compact(text(id)),
     getUsage: () => store.listUsage(),
     listArtifacts: (id) => artifacts.list(text(id), (artifact) => artifactServer.link(artifact)),
+    showChatFolder: async (id) => {
+      const chat = store.getChat(text(id));
+      if (chat) await shell.openPath(await projects.chatFolder(chat.id));
+    },
     showArtifactInFolder: (id) => {
       const found = store.getArtifact(text(id));
       if (found) shell.showItemInFolder(artifacts.path(found));

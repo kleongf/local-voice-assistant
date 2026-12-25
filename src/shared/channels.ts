@@ -33,6 +33,7 @@ export const REQUESTS = [
   "getUsage",
   "listArtifacts",
   "showArtifactInFolder",
+  "showChatFolder",
   "askForMicrophone",
   "openMicrophoneSettings",
   "transcribe",

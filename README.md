@@ -15,7 +15,9 @@ Short files are read in full. Long ones are searched for the words in your quest
 
 ## Projects
 
-Click **Work in a folder** under the text box and choose a project. The chat moves into a workspace for that folder, and every chat there can work on the project: search and read it, change files, and run commands. Two switches under the text box say how:
+Every chat has a terminal: ask it to run something, and it shows you the command first. In an ordinary chat, commands run in a folder of that chat's own and cannot see your files.
+
+To work on your own files, click **Work in a folder** under the text box and choose a project. The chat moves into a workspace for that folder, and every chat there can work on the project: search and read it, change files, and run commands. Two switches under the text box say how:
 
 - **Plan** only looks, and ends with a plan and a **Build this** button. **Build** makes changes. **Debug** has to run something that shows the problem before it may change a file.
 - **Ask for edits** shows you every change and command first. **Auto** goes ahead, and stops at a command that may be destructive or that the app cannot judge.

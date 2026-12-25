@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { relative } from "node:path";
+import { join, relative } from "node:path";
 import { shellPath } from "shell-path";
 import { ProjectError, ProjectFiles } from "./files";
 import { RestorePoints } from "./restore";
@@ -15,6 +16,7 @@ export class Projects {
   constructor(
     private readonly dataFolder: string,
     restoreFolder: string,
+    private readonly chatFolders: string,
     private readonly ripgrep: string,
   ) {
     this.restorePoints = new RestorePoints(restoreFolder);
@@ -51,8 +53,21 @@ export class Projects {
     return files;
   }
 
+  /** Where the commands of a chat without a project run. */
+  async chatFolder(chatId: string): Promise<string> {
+    const folder = this.chatPath(chatId);
+    await mkdir(folder, { recursive: true });
+    return folder;
+  }
+
+  chatPath(chatId: string): string {
+    return join(this.chatFolders, chatId);
+  }
+
+  /** The chat is gone, and what its commands made goes with it. */
   forget(chatId: string): void {
     this.open.delete(chatId);
+    void rm(this.chatPath(chatId), { recursive: true, force: true }).catch(() => {});
   }
 }
 

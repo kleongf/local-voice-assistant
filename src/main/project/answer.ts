@@ -18,8 +18,8 @@ const INTERRUPTED = "The user stopped this before it was finished.";
 export interface Host {
   /** Looked up for every step, because the user can switch while the model works. */
   isAuto: () => boolean;
-  /** The user has allowed this command from now on. */
-  isAllowed: (command: string) => boolean;
+  /** What the user has allowed from now on. Null if this is not a project. */
+  allowed: () => string[] | null;
   /** Resolves once the user has decided. */
   ask: (step: ToolStep) => Promise<boolean>;
   /** Something small has changed, such as a command's output. */
@@ -128,10 +128,14 @@ export class ProjectAnswer {
     await this.protect();
     const flagged = action.kind === "command" && action.verdict.tag !== "safe";
     // One that may be destructive always asks, whatever was allowed before.
+    const allowed = this.host.allowed();
     const mayAlways =
-      action.kind === "command" && action.verdict.tag !== "destructive" && !this.unprotected;
+      allowed &&
+      action.kind === "command" &&
+      action.verdict.tag !== "destructive" &&
+      !this.unprotected;
     const asks = !this.host.isAuto() || flagged || this.unprotected;
-    if (asks && !(mayAlways && this.host.isAllowed(action.command))) {
+    if (asks && !(mayAlways && allowed.includes(action.command))) {
       if (mayAlways) project.canAlways = true;
       const reasons = [flagged ? action.verdict.reason : "", this.unprotected].filter(Boolean);
       if (reasons.length) project.reason = reasons.join(" ");

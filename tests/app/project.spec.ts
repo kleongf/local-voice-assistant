@@ -148,3 +148,20 @@ test("a chat without a project can get one", async ({ app }, info) => {
   await expect(app.answers.last()).toContainText("hello");
   await expect(app.page.getByRole("button", { name: /^Chats in shop-/ })).toHaveCount(1);
 });
+
+test("an ordinary chat has a terminal too", async ({ app }, info) => {
+  await app.open();
+  await app.send("count the lines");
+  await expect(button(app, "Run it")).toBeVisible();
+  await expect(button(app, "Always allow")).toHaveCount(0);
+  await app.page.screenshot({ path: info.outputPath("ordinary.png") });
+  expect(await problems(app)).toEqual([]);
+  await pick(app, "Auto");
+  await button(app, "Run it").click();
+  // The first command only counts. This one writes, so Auto stops at it.
+  await expect(app.page.getByText(/echo three/).first()).toBeVisible();
+  await button(app, "Run it").click();
+  await expect(app.answers.last()).toContainText("I am done.");
+  await expect(app.page.getByRole("region", { name: "Changed files" })).toContainText("new.txt");
+  await expect(button(app, "Show in Finder")).toBeVisible();
+});

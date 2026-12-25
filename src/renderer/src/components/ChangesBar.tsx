@@ -1,13 +1,14 @@
 import type { Message } from "@shared/types";
-import { Undo2 } from "lucide-react";
+import { FolderOpen, Undo2 } from "lucide-react";
 import { useState } from "react";
-import { undoChanges } from "../store";
+import { showError, undoChanges, useProject } from "../store";
 
 const SIGNS = { added: "New", changed: "Changed", deleted: "Deleted" };
 
 /** The files an answer changed, and the way to put them back. */
 export default function ChangesBar({ message }: { message: Message }) {
   const [working, setWorking] = useState(false);
+  const project = useProject();
   const { files, undone } = message.changes!;
   const undo = async () => {
     setWorking(true);
@@ -27,7 +28,15 @@ export default function ChangesBar({ message }: { message: Message }) {
           </li>
         ))}
       </ul>
-      {undone ? (
+      {!project ? (
+        <button
+          type="button"
+          onClick={() => void window.assistant.showChatFolder(message.chatId).catch(showError)}
+          className="flex h-7 shrink-0 items-center gap-1.5 rounded-control px-2.5 font-medium shadow-btn hover:bg-hover"
+        >
+          <FolderOpen size={13} /> Show in Finder
+        </button>
+      ) : undone ? (
         <span className="py-1 text-ink-3">Undone</span>
       ) : (
         <button

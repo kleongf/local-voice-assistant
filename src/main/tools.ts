@@ -31,6 +31,16 @@ function tool(name: string, description: string, properties: Record<string, obje
 /** About as much as fits in the prompt besides the chat. */
 const MAX_READ_LENGTH = 16_000;
 
+/** Projects have it too. */
+export const commandTool = (where: string) =>
+  tool("run_command", `Run one shell command in ${where}, and get its output.`, {
+    command: { type: "string", description: "For bash. It cannot ask questions while it runs" },
+    destructive: {
+      type: "boolean",
+      description: "true if it could delete, overwrite, or undo something",
+    },
+  });
+
 /** Few and simple, because the model is small. */
 export const TOOLS = [
   tool(
@@ -47,6 +57,7 @@ export const TOOLS = [
     new_text: { type: "string", description: "What to put in its place" },
   }),
   tool("read_file", "Read a file made earlier in this chat.", { name: file }),
+  commandTool("this chat's own folder"),
 ];
 
 export async function runTool(

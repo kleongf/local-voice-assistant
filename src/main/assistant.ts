@@ -432,6 +432,9 @@ export class Assistant {
       this.save(message);
       const { folder } = prompt;
       const project = folder ? await this.startProject(job, folder, mode) : null;
+      // For the commands of a chat without a project. Most never need it.
+      const chatFolder = project ? "" : this.projects.chatPath(job.chatId);
+      let terminal: ProjectAnswer | null = null;
       const maxRounds = project ? MAX_PROJECT_ROUNDS : MAX_TOOL_ROUNDS;
       for (let round = 0; ; round++) {
         const contentBefore = message.content.length;
@@ -496,13 +499,20 @@ export class Assistant {
         const steps: ToolStep[] = [];
         for (const call of calls) {
           abort.signal.throwIfAborted();
-          if (project) {
-            if (project.isStuck(call)) {
+          if (!project && call.name === "run_command") {
+            await this.projects.chatFolder(job.chatId);
+            terminal ??= await this.startProject(job, chatFolder, "build");
+          }
+          const worker = project ?? (call.name === "run_command" ? terminal : null);
+          if (worker) {
+            if (worker.isStuck(call)) {
               message.error = "The model tried the same thing again and again, so it was stopped.";
               break;
             }
-            steps.push(await project.run(call, at, round));
+            if (!project) await this.artifacts.copyTo(job.chatId, chatFolder);
+            steps.push(await worker.run(call, at, round));
             if (this.closed) return false;
+            if (!project) await this.artifacts.takeFrom(job.chatId, chatFolder);
             continue;
           }
           const result = await runTool(this.artifacts, job.chatId, call);
@@ -564,13 +574,11 @@ export class Assistant {
       reproduced ?? false,
       {
         isAuto: () => store.getChat(chatId)?.work.auto ?? false,
-        isAllowed: (command) => {
+        allowed: () => {
           const id = store.getChat(chatId)?.workspaceId;
-          const workspace = id && store.getWorkspace(id);
+          const workspace = id ? store.getWorkspace(id) : null;
           // The chat may have been moved to another project in the meantime.
-          return workspace
-            ? workspace.folder === folder && workspace.allowed.includes(command)
-            : false;
+          return workspace?.folder === folder ? workspace.allowed : null;
         },
         ask: (step) => this.ask(job, step),
         show: () => {
