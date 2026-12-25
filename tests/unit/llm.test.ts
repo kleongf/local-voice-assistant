@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   buildPrompt as buildWithSystem,
   cleanTitle,
+  estimateTokens,
   type HistoryMessage,
   readLines,
   streamAnswer,
@@ -17,6 +18,16 @@ function chat(...contents: string[]): HistoryMessage[] {
 
 const buildPrompt = (history: HistoryMessage[], limit?: number) =>
   buildWithSystem("system", history, limit);
+
+test("numbers are not counted as shorter than they are", () => {
+  // The real tokenizer makes 1952 tokens of this log.
+  const log = Array.from(
+    { length: 95 },
+    (_, i) => `Day 1, entry ${i}: wind ${(i * 7 + 1) % 30} knots, all well on board.`,
+  ).join("\n");
+  expect(estimateTokens(log)).toBeGreaterThan(1850);
+  expect(estimateTokens(log)).toBeLessThan(2300);
+});
 
 describe("buildPrompt", () => {
   test("includes the whole chat when it fits", () => {

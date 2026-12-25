@@ -170,7 +170,7 @@ export interface Summary {
 export interface SavedMessage extends HistoryMessage {
   id: string;
   position: number;
-  /** How many characters of its content are from files. */
+  /** About how many tokens of its content are from files. */
   fromFiles: number;
 }
 
@@ -529,17 +529,17 @@ export class ChatStore {
   getHistory(chatId: string): SavedMessage[] {
     const rows = this.db
       .prepare(
-        `SELECT id, position, role, steps, length(context) AS from_files,
+        `SELECT id, position, role, steps, context,
            CASE context WHEN '' THEN content ELSE context || char(10, 10) || content END AS content
          FROM messages WHERE chat_id = ?1
            AND position > (SELECT summary_through FROM chats WHERE id = ?1)
          ORDER BY position`,
       )
       .all(chatId) as Row[];
-    return rows.map(({ id, position, role, content, steps, from_files }) => ({
+    return rows.map(({ id, position, role, content, steps, context }) => ({
       id: id as string,
       position: position as number,
-      fromFiles: from_files as number,
+      fromFiles: context ? estimateTokens(context as string) : 0,
       role: role as Message["role"],
       content: content as string,
       steps: JSON.parse(steps as string) as ToolStep[],

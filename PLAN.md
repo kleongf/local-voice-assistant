@@ -173,7 +173,7 @@ A chat that fills up is compacted: the model summarizes it, and from then on rea
 - **What stays.** The newest messages, word for word, up to a quarter of the room, and the last exchange even if it is longer. The summary has at most 700 tokens and goes at the end of the system prompt. The next summary replaces it, and is told to carry over what still matters.
 - **Afterwards** the model reads the shorter chat once in the background, so that the next answer starts quickly.
 - **If it fails,** the oldest messages are left out, and a notice says so. The same notice appears in chats that were already longer than the limit before they were first summarized.
-- **The context view,** beside the microphone, shows how full the context is and what fills it, and can compact a chat right away. Its numbers are the app's own estimates, which run high.
+- **The context view,** beside the microphone, shows how full the context is and what fills it, and can compact a chat right away. Its numbers are the app's own estimates, which run high for plain text.
 
 A summary by a 4B model can lose details. Exact numbers and code from far back are better pasted again.
 

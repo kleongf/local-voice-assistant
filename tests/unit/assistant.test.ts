@@ -394,7 +394,7 @@ describe("Assistant", () => {
       store.saveContext(store.getMessages(id)[0]!.id, long("file", 500));
       const before = contextUse(store, id, null);
       expect(before.parts.reduce((sum, { tokens }) => sum + tokens, 0)).toBe(before.used);
-      expect(size("files")).toBe(500);
+      expect(size("files")).toBe(508);
       expect(size("messages")).toBeGreaterThan(3900);
       expect(before).toMatchObject({ summary: null, summarizedBefore: null, canCompact: true });
       store.saveSummary(id, { text: "- Ada", through: 2, partial: false });
