@@ -54,7 +54,7 @@ test("a workspace gives its chats instructions and files, and survives a restart
   await expect(app.chat("Pretend title")).toBeVisible();
   await app.send("Where was the anchor lost?");
   await expect(app.answers.last()).toContainText("lost near Gotland");
-  await expect(app.page.getByText("Read parts of log.txt")).toBeVisible();
+  await expect(app.page.getByText("Read harbour.pdf, garden.docx, parts of log.txt")).toBeVisible();
   await app.close();
 
   await app.open();

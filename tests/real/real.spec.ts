@@ -134,7 +134,7 @@ test("workspace instructions and files are used", async () => {
   expect(fee).toContain("AHOY");
   // Only in the long file, so it has to be found by searching.
   const button = await ask("How long must the mic button be pressed to count as a hold?");
-  await expect(app.page.getByText(/Read parts of PLAN\.md/).last()).toBeVisible();
+  await expect(app.page.getByText(/Read harbour\.pdf, parts of PLAN\.md/).last()).toBeVisible();
   expect(button).toContain("300");
   await app.page.screenshot({ path: "test-results/real-workspace.png" });
 

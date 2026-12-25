@@ -59,7 +59,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await files.setInputFiles("tests/files/garden.docx");
     await expect(app.page.locator("[aria-busy=false]")).toBeVisible();
     await app.send("When do I plant the tulips?");
-    await expect(app.page.getByText(/^Read garden/)).toBeVisible();
+    await expect(app.page.getByText("Read harbour.pdf, garden.docx")).toBeVisible();
     await files.setInputFiles("tests/files/harbour.pdf");
     await expect(app.page.getByRole("button", { name: "Remove harbour.pdf" })).toBeVisible();
     await expect(app.page.locator("[aria-busy=true]")).toHaveCount(0);
