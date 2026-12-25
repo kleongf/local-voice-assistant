@@ -7,7 +7,8 @@ import { App } from "../app/app";
 /**
  * Does drawing the avatar slow the model down? They share the graphics chip.
  * Asks for the same text with and without the avatar, in turns, and prints
- * how fast it was written.
+ * how fast it was written. Qwen writes digits, commas, and spaces one token at
+ * a time, so characters are a fair measure even if it leaves out the commas.
  */
 
 const ROUNDS = 3;
@@ -20,6 +21,8 @@ test("the avatar does not slow the model down", async () => {
   try {
     // As many pixels as on the Mac's own screen.
     await app.launch({ args: [resolve("."), "--force-device-scale-factor=2"] });
+    // In a low window there is no room for the avatar.
+    await app.page.setViewportSize({ width: 1080, height: 760 });
     await expect(app.microphone).toBeEnabled();
     await expect(app.page.getByText("Loading the models.")).toBeHidden();
     await app.page.evaluate(() => {
@@ -38,6 +41,7 @@ test("the avatar does not slow the model down", async () => {
     });
 
     const speeds: Record<"with" | "without", number[]> = { with: [], without: [] };
+    const drawn: typeof speeds = { with: [], without: [] };
     for (let round = 0; round < ROUNDS * 2; round++) {
       const kind = round % 2 ? "with" : "without";
       const other = kind === "with" ? "Show avatar" : "Hide avatar";
@@ -50,7 +54,7 @@ test("the avatar does not slow the model down", async () => {
         window.dispatchEvent(new Event("focus"));
       });
       await app.send(QUESTION);
-      await expect(app.answers.last()).toContainText("199, 200");
+      await expect(app.answers.last()).toContainText(/199\D+200/);
       await expect(app.page.getByRole("button", { name: "Send" })).toBeVisible();
       const { words, frames } = await app.page.evaluate(() => {
         const { words, frames } = window as unknown as {
@@ -63,6 +67,7 @@ test("the avatar does not slow the model down", async () => {
       const seconds = (last[0] - first[0]) / 1000;
       const speed = (last[1] - first[1]) / seconds;
       speeds[kind].push(speed);
+      drawn[kind].push(frames / seconds);
       const memory = await app.electron.evaluate(({ app }) =>
         app.getAppMetrics().reduce((sum, { memory }) => sum + memory.workingSetSize / 1024, 0),
       );
@@ -71,6 +76,8 @@ test("the avatar does not slow the model down", async () => {
           `${(frames / seconds).toFixed(1)} frames/s, window and app ${memory.toFixed(0)} MB`,
       );
     }
+    expect(Math.min(...drawn.with), "the avatar moved").toBeGreaterThan(5);
+    expect(Math.max(...drawn.without), "nothing else was counted").toBe(0);
     const mean = (all: number[]) => all.reduce((sum, one) => sum + one, 0) / all.length;
     const slower = 1 - mean(speeds.with) / mean(speeds.without);
     console.log(`With the avatar: ${(slower * 100).toFixed(1)}% slower`);
