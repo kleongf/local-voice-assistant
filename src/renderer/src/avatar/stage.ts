@@ -47,7 +47,7 @@ export class Stage {
   private readonly dots: Mesh<SphereGeometry, MeshBasicMaterial>[] = [];
   private readonly shadow: Mesh<PlaneGeometry, MeshBasicMaterial>;
   private readonly resizes = new ResizeObserver(() => this.resize());
-  private readonly themes = new MutationObserver(() => this.readAccent());
+  private readonly themes = new MutationObserver(() => this.readPalette());
   private readonly still = matchMedia("(prefers-reduced-motion: reduce)");
   private readonly listening = new AbortController();
 
@@ -137,7 +137,7 @@ export class Stage {
     this.character = BUILDERS[id]();
     this.turntable.add(this.character.root);
     this.pose = this.target(performance.now());
-    this.readAccent();
+    this.readPalette();
     this.resize();
   }
 
@@ -309,15 +309,18 @@ export class Stage {
   }
 
   /** The palette is CSS, in color spaces that three.js cannot read. */
-  private readAccent(): void {
-    const css = getComputedStyle(document.documentElement).getPropertyValue("--accent");
+  private readPalette(): void {
+    const style = getComputedStyle(document.documentElement);
     const pixel = new OffscreenCanvas(1, 1).getContext("2d")!;
-    pixel.fillStyle = css;
-    pixel.fillRect(0, 0, 1, 1);
-    const [red, green, blue] = pixel.getImageData(0, 0, 1, 1).data;
-    const accent = new Color(`rgb(${red}, ${green}, ${blue})`);
-    this.character.setAccent(accent);
-    for (const dot of this.dots) dot.material.color.copy(accent);
+    const read = (name: string) => {
+      pixel.fillStyle = style.getPropertyValue(name);
+      pixel.fillRect(0, 0, 1, 1);
+      const [red, green, blue] = pixel.getImageData(0, 0, 1, 1).data;
+      return new Color(`rgb(${red}, ${green}, ${blue})`);
+    };
+    const main = read("--accent");
+    this.character.setColors(main, read("--accent-2"));
+    for (const dot of this.dots) dot.material.color.copy(main);
     this.wake();
   }
 }

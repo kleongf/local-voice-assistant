@@ -16,23 +16,145 @@
   --font-mono-face: "JetBrains Mono Variable";
 }
 
-/* A little darker than Beautiful UI's faintest ink, whose contrast is too low
- * for text that has to be read. */
+/*
+ * Every color is mixed from the palette's two hues and its tint, which the
+ * settings page changes (see shared/settings.ts). The first number of oklch()
+ * is how light a color looks, so text stays readable at any hue. A test
+ * measures that. These replace the colors in foundation.css.
+ */
 :root {
-  --ink-3: oklch(0.52 0.01 264.5);
-  --accent-ink: oklch(0.52 0.187 255.6);
-  --red-ink: oklch(0.53 0.2 25);
+  --hue: 255;
+  --hue-2: 185;
+  --tint: 1;
+  --text: 14px;
+
+  --page: oklch(0.962 calc(0.018 * var(--tint)) var(--hue));
+  --canvas: oklch(0.95 calc(0.02 * var(--tint)) var(--hue));
+  --surface: oklch(0.996 calc(0.003 * var(--tint)) var(--hue));
+  --inset: oklch(0.975 calc(0.011 * var(--tint)) var(--hue));
+  --hover: oklch(0.967 calc(0.015 * var(--tint)) var(--hue));
+  --hover-2: oklch(0.928 calc(0.03 * var(--tint)) var(--hue));
+  --field: oklch(0.95 calc(0.02 * var(--tint)) var(--hue));
+
+  --ink: oklch(0.25 calc(0.03 * var(--tint)) var(--hue));
+  --ink-2: oklch(0.46 calc(0.035 * var(--tint)) var(--hue));
+  --ink-3: oklch(0.5 calc(0.03 * var(--tint)) var(--hue));
+
+  --line: oklch(0.928 calc(0.02 * var(--tint)) var(--hue));
+  --line-strong: oklch(0.885 calc(0.032 * var(--tint)) var(--hue));
+  --line-soft: oklch(0.955 calc(0.013 * var(--tint)) var(--hue));
+
+  --accent: oklch(0.6 calc(0.19 * var(--tint)) var(--hue));
+  --accent-ink: oklch(0.47 calc(0.17 * var(--tint)) var(--hue));
+  --accent-tint: oklch(0.932 calc(0.042 * var(--tint)) var(--hue));
+  /* Behind white text or icons, on the most important buttons. */
+  --accent-fill: oklch(0.51 calc(0.19 * var(--tint)) var(--hue));
+  --on-accent: oklch(1 0 0);
+
+  --accent-2: oklch(0.65 calc(0.15 * var(--tint)) var(--hue-2));
+  --accent-2-ink: oklch(0.47 calc(0.12 * var(--tint)) var(--hue-2));
+  --accent-2-tint: oklch(0.932 calc(0.045 * var(--tint)) var(--hue-2));
+
+  --red-ink: oklch(0.51 0.2 25);
+
+  --tone-ink-l: 0.5;
+  --tone-tile-l: 0.93;
 }
 .dark {
   color-scheme: dark;
-  --ink-3: oklch(0.68 0.01 264.5);
-  --accent-ink: oklch(0.788 0.113 248.33);
-  --red-ink: oklch(0.72 0.16 22);
+
+  --page: oklch(0.205 calc(0.022 * var(--tint)) var(--hue));
+  --canvas: oklch(0.225 calc(0.024 * var(--tint)) var(--hue));
+  --surface: oklch(0.243 calc(0.024 * var(--tint)) var(--hue));
+  --inset: oklch(0.228 calc(0.022 * var(--tint)) var(--hue));
+  --hover: oklch(0.283 calc(0.03 * var(--tint)) var(--hue));
+  --hover-2: oklch(0.318 calc(0.036 * var(--tint)) var(--hue));
+  --field: oklch(0.288 calc(0.03 * var(--tint)) var(--hue));
+
+  --ink: oklch(0.96 calc(0.008 * var(--tint)) var(--hue));
+  --ink-2: oklch(0.78 calc(0.025 * var(--tint)) var(--hue));
+  --ink-3: oklch(0.72 calc(0.03 * var(--tint)) var(--hue));
+
+  --line: oklch(0.31 calc(0.03 * var(--tint)) var(--hue));
+  --line-strong: oklch(0.375 calc(0.04 * var(--tint)) var(--hue));
+  --line-soft: oklch(0.275 calc(0.026 * var(--tint)) var(--hue));
+
+  --accent: oklch(0.7 calc(0.16 * var(--tint)) var(--hue));
+  --accent-ink: oklch(0.82 calc(0.1 * var(--tint)) var(--hue));
+  --accent-tint: oklch(0.335 calc(0.07 * var(--tint)) var(--hue));
+  --accent-fill: oklch(0.76 calc(0.13 * var(--tint)) var(--hue));
+  --on-accent: oklch(0.2 calc(0.04 * var(--tint)) var(--hue));
+
+  --accent-2: oklch(0.74 calc(0.13 * var(--tint)) var(--hue-2));
+  --accent-2-ink: oklch(0.82 calc(0.1 * var(--tint)) var(--hue-2));
+  --accent-2-tint: oklch(0.36 calc(0.06 * var(--tint)) var(--hue-2));
+
+  --red-ink: oklch(0.75 0.15 22);
+
+  --tone-ink-l: 0.78;
+  --tone-tile-l: 0.34;
+}
+[data-text-size="small"] {
+  --text: 13px;
+}
+[data-text-size="large"] {
+  --text: 16px;
+}
+
+/* One thing in its own hue, --tone, such as a file or a workspace. */
+.tone-ink,
+.tone-tile {
+  color: oklch(var(--tone-ink-l) calc(0.13 * var(--tint)) var(--tone));
+}
+.tone-tile {
+  background: oklch(var(--tone-tile-l) calc(0.05 * var(--tint)) var(--tone));
+}
+
+/* A soft light in both hues behind an empty chat. */
+.welcome {
+  background:
+    radial-gradient(
+      60% 55% at 35% 30%,
+      color-mix(in oklab, var(--accent-tint) 75%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      50% 50% at 72% 45%,
+      color-mix(in oklab, var(--accent-2-tint) 60%, transparent),
+      transparent
+    );
+}
+
+/* The settings page shows palettes other than the current one, so these are
+ * mixed again from the sample's own numbers. */
+.palette-sample {
+  background: oklch(0.93 calc(0.042 * var(--tint)) var(--hue));
+}
+.palette-sample > :first-child {
+  background: oklch(0.6 calc(0.19 * var(--tint)) var(--hue));
+}
+.palette-sample > :last-child {
+  background: oklch(0.65 calc(0.15 * var(--tint)) var(--hue-2));
+}
+.dark .palette-sample {
+  background: oklch(0.335 calc(0.07 * var(--tint)) var(--hue));
+}
+.hue-track {
+  background: linear-gradient(
+    in oklch longer hue to right,
+    oklch(0.68 0.15 0),
+    oklch(0.68 0.15 360)
+  );
 }
 
 /* The names that Streamdown's own controls use, mapped to our tokens. */
 @theme inline {
   --color-red-ink: var(--red-ink);
+  --color-accent-fill: var(--accent-fill);
+  --color-on-accent: var(--on-accent);
+  --color-accent-2: var(--accent-2);
+  --color-accent-2-ink: var(--accent-2-ink);
+  --color-accent-2-tint: var(--accent-2-tint);
   --color-background: var(--surface);
   --color-foreground: var(--ink);
   --color-card: var(--surface);
@@ -67,7 +189,7 @@ body,
 /* ── answers ──────────────────────────────────────────── */
 
 .answer {
-  font-size: 14px;
+  font-size: var(--text);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -101,5 +223,14 @@ body,
   font-size: 1.12em;
 }
 .answer code {
-  font-size: 12.5px;
+  font-size: 0.9em;
+}
+.answer li::marker {
+  color: var(--accent-ink);
+}
+.answer blockquote {
+  border-color: var(--accent-2);
+}
+.answer th {
+  background: var(--accent-tint);
 }

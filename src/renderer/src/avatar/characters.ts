@@ -20,7 +20,8 @@ export interface Character {
   /** The middle of its head, for when there is only room for that. */
   headHeight: number;
   apply(pose: Pose): void;
-  setAccent(accent: Color): void;
+  /** From the palette. */
+  setColors(main: Color, second: Color): void;
 }
 
 /** To add a character, build it here and name it in shared/settings.ts. */
@@ -173,11 +174,11 @@ function robot(): Character {
       lamp.emissiveIntensity = 0.25 + pose.glow * 1.1;
       bulb.scale.setScalar(0.9 + pose.glow * 0.3);
     },
-    setAccent: (accent) => {
-      paint.color.copy(accent);
-      lamp.emissive.copy(accent);
+    setColors: (main, second) => {
+      paint.color.copy(main);
+      lamp.emissive.copy(second);
       // Bright enough to read on the dark screen, in any palette.
-      light.emissive.copy(accent).lerp(new Color("#ffffff"), 0.6);
+      light.emissive.copy(main).lerp(new Color("#ffffff"), 0.6);
     },
   };
 }
@@ -188,6 +189,8 @@ function cat(): Character {
   const cream = matte("#fbf6ee", 0.8);
   const pink = matte("#f2a7b0", 0.7);
   const ink = matte("#20222a", 0.25);
+  const collar = matte("#ffffff", 0.5);
+  const brass = matte("#f0c14b", 0.3);
 
   const torso = add(body, new SphereGeometry(0.44, 40, 28), fur);
   torso.scale.set(1, 1.2, 0.9);
@@ -206,6 +209,11 @@ function cat(): Character {
     const paw = add(arm, new SphereGeometry(0.115, 20, 14), cream);
     paw.position.y = -0.33;
   }
+  const band = add(body, new TorusGeometry(0.27, 0.05, 12, 40), collar);
+  band.rotation.x = Math.PI / 2;
+  band.position.y = 0.93;
+  const bell = add(body, new SphereGeometry(0.075, 18, 12), brass);
+  bell.position.set(0, 0.87, 0.31);
   const tail = new Group();
   tail.position.set(0.12, 0.28, -0.32);
   body.add(tail);
@@ -261,8 +269,9 @@ function cat(): Character {
         ear.rotation.z = side * (-0.5 + Math.min(1, pose.glow) * 0.4);
       }
     },
-    setAccent: (accent) => {
-      fur.color.copy(accent);
+    setColors: (main, second) => {
+      fur.color.copy(main);
+      collar.color.copy(second);
     },
   };
 }

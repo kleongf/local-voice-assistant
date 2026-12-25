@@ -4,16 +4,13 @@ import { Bot, BotOff } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { MOOD_WORDS, moodFor } from "../avatar/mood";
 import type { Stage } from "../avatar/stage";
-import { changeSettings, useSettings } from "../settings";
+import { toggleAvatar, useSettings } from "../settings";
+import { useKeys } from "../shortcuts";
 import { useStore } from "../store";
 import { useVoice } from "../voice";
 
 /** Moving the pointer less than this is a click, not a drag. */
 const DRAG_PIXELS = 5;
-
-export function toggleAvatar(): void {
-  changeSettings({ avatarVisible: !useSettings.getState().avatarVisible });
-}
 
 /**
  * There is one avatar, which moves between places, so that its 3D code and
@@ -51,7 +48,8 @@ export default function Avatar({ className }: { className?: string }) {
 /** The welcome screen has a bigger one. */
 export function SidebarAvatar({ className }: { className?: string }) {
   const welcoming = useStore(
-    ({ page, messages, status: { setup } }) =>
+    ({ page, settingsOpen, messages, status: { setup } }) =>
+      !settingsOpen &&
       page === "chat" &&
       messages.length === 0 &&
       (setup.state === "checking" || setup.state === "done"),
@@ -135,11 +133,12 @@ function Place({ className }: { className?: string }) {
 export function AvatarSwitch({ className }: { className?: string }) {
   const visible = useSettings((state) => state.avatarVisible);
   const label = visible ? "Hide avatar" : "Show avatar";
+  const keys = useKeys("avatar");
   return (
     <button
       type="button"
       aria-label={label}
-      title={label}
+      title={`${label} (${keys})`}
       className={className}
       onClick={toggleAvatar}
     >

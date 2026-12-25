@@ -14,3 +14,7 @@ export function changeSettings(changes: Partial<Settings>): void {
   useSettings.setState((settings) => withChanges(settings, changes));
   window.assistant.changeSettings(changes).catch(showError);
 }
+
+export function toggleAvatar(): void {
+  changeSettings({ avatarVisible: !useSettings.getState().avatarVisible });
+}

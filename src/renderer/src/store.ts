@@ -48,6 +48,9 @@ interface State {
    * so that sending the first message does not rebuild the text box.
    */
   pane: number;
+  sidebarOpen: boolean;
+  /** Settings cover the page that is open, which comes back afterwards. */
+  settingsOpen: boolean;
   thinking: boolean;
   /** The files made in the open chat. */
   artifacts: Artifact[];
@@ -68,6 +71,8 @@ export const useStore = create<State>(() => ({
   chatId: null,
   messages: [],
   pane: 0,
+  sidebarOpen: window.innerWidth >= 720,
+  settingsOpen: false,
   thinking: localStorage.getItem(THINKING) === "true",
   artifacts: [],
   openArtifactId: null,
@@ -95,6 +100,7 @@ export async function connect(): Promise<void> {
     }));
   });
   api.onArtifactsChanged(() => void loadArtifacts(true));
+  api.onOpenSettings(() => setSettingsOpen(true));
   const [status, chats, workspaces] = await Promise.all([
     api.getStatus(),
     api.listChats(),
@@ -116,12 +122,29 @@ async function loadArtifacts(openNew: boolean): Promise<void> {
   });
 }
 
+export function setSidebarOpen(sidebarOpen: boolean): void {
+  set({ sidebarOpen });
+}
+
+export function setSettingsOpen(settingsOpen: boolean): void {
+  set({ settingsOpen });
+}
+
+/** Put the cursor in the search box. */
+export function searchChats(): void {
+  setSidebarOpen(true);
+  requestAnimationFrame(() =>
+    document.querySelector<HTMLInputElement>("[role=searchbox]")?.focus(),
+  );
+}
+
 export function openArtifact(openArtifactId: string | null): void {
   set({ openArtifactId });
 }
 
 export function newChat(workspaceId: string | null = null): void {
   set(({ pane }) => ({
+    settingsOpen: false,
     page: "chat",
     workspaceId,
     chatId: null,
@@ -135,6 +158,7 @@ export function newChat(workspaceId: string | null = null): void {
 /** Show a page other than a chat. */
 function openPage(page: Page, workspaceId: string | null): void {
   set(({ pane }) => ({
+    settingsOpen: false,
     page,
     workspaceId,
     chatId: null,
@@ -154,10 +178,14 @@ export function openArchive(): void {
 }
 
 export async function openChat(chatId: string): Promise<void> {
-  if (chatId === get().chatId) return;
+  if (chatId === get().chatId) {
+    setSettingsOpen(false);
+    return;
+  }
   const found = await api.openChat(chatId);
   if (!found) return;
   set(({ pane, chats }) => ({
+    settingsOpen: false,
     page: "chat",
     workspaceId: found.chat.workspaceId,
     chatId,

@@ -2,7 +2,9 @@ import { MAX_RECORDING_SECONDS } from "@shared/types";
 import clsx from "clsx";
 import { LoaderCircle, Mic } from "lucide-react";
 import { useEffect, useState } from "react";
-import { MICROPHONE_KEYS } from "../shortcuts";
+import { keysFor } from "@shared/settings";
+import { describeKeys, showKeys } from "../keys";
+import { useSettings } from "../settings";
 import { useStore } from "../store";
 import { interrupt, press, release, useVoice } from "../voice";
 
@@ -13,6 +15,7 @@ import { interrupt, press, release, useVoice } from "../voice";
 export default function MicButton() {
   const phase = useVoice((state) => state.phase);
   const ready = useStore((state) => state.status.speech.state === "ready");
+  const keys = useSettings((settings) => keysFor(settings, "microphone"));
   const recording = phase === "recording";
   const label = recording ? "Stop recording" : "Record your voice";
   const isPressKey = (key: string) => key === " " || key === "Enter";
@@ -21,10 +24,10 @@ export default function MicButton() {
     <button
       type="button"
       aria-pressed={recording}
-      aria-keyshortcuts="Control+M"
+      aria-keyshortcuts={describeKeys(keys)}
       title={
         ready
-          ? `${label} (${MICROPHONE_KEYS}). Click it, or hold it while you speak.`
+          ? `${label} (${showKeys(keys)}). Click it, or hold it while you speak.`
           : "The speech model is still loading."
       }
       disabled={!ready || phase === "transcribing"}
@@ -50,7 +53,7 @@ export default function MicButton() {
         "flex h-7 min-w-7 shrink-0 items-center justify-center rounded-[8px] transition-[background-color,color,scale] duration-150 active:scale-[0.94] disabled:opacity-60",
         recording
           ? "gap-1.5 bg-accent-tint px-2 text-accent-ink"
-          : "text-ink-3 hover:bg-hover hover:text-ink",
+          : "text-accent-ink hover:bg-accent-tint",
       )}
     >
       <span className="sr-only">{label}</span>

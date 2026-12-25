@@ -77,6 +77,11 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.chat("Archived chats").click();
     await check("archive");
 
+    await app.page.getByRole("button", { name: "Settings", exact: true }).click();
+    await app.page.getByRole("radio", { name: "Custom" }).click();
+    await check("settings");
+    await app.page.getByRole("radio", { name: "Ocean" }).click();
+
     await app.page.getByRole("button", { name: "New chat", exact: true }).click();
 
     await app.page.setViewportSize({ width: 1280, height: 760 });

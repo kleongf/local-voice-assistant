@@ -1,7 +1,9 @@
 import type { Artifact } from "@shared/types";
+import { paletteOf } from "@shared/settings";
 import { ExternalLink, FolderOpen, Link, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { useSettings } from "../settings";
 import { openArtifact, showError, useStore } from "../store";
 
 /** The open artifact, beside the chat. Its page keeps itself up to date. */
@@ -9,6 +11,7 @@ export default function ArtifactPanel() {
   const artifact = useStore(({ artifacts, openArtifactId }) =>
     artifacts.find(({ id }) => id === openArtifactId),
   );
+  const { hue, hue2, tint } = paletteOf(useSettings());
   if (!artifact) return null;
   return (
     <aside
@@ -38,7 +41,7 @@ export default function ArtifactPanel() {
       <iframe
         key={artifact.id}
         title={artifact.name}
-        src={artifact.url}
+        src={`${artifact.url}#hue=${hue}&hue-2=${hue2}&tint=${tint}`}
         allow="clipboard-write"
         className="min-h-0 w-full flex-1 border-t border-line"
       />
