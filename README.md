@@ -32,6 +32,12 @@ Open settings from the bottom of the sidebar, the menu bar, or with Command+Comm
 
 They are saved in `settings.json`, in the same folder as your chats.
 
+## Avatar
+
+A small 3D robot or cat shows what the assistant is doing: listening, thinking, answering, or sorry when something fails. It looks at your pointer. Click it to play, or drag it to turn it around. It takes its colors from the palette.
+
+Hide it with the robot button at the top of the sidebar or with Shift+Command+A, and choose the character in the settings.
+
 ## Keyboard
 
 These are the keys the app starts with. Enter, Shift+Enter, and Escape are fixed, except that Command+Enter can send instead.

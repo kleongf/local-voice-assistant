@@ -1,6 +1,6 @@
 import { type Action, keysFor } from "@shared/settings";
 import { actionFor, keysOf, showKeys } from "./keys";
-import { changeSettings, useSettings } from "./settings";
+import { changeSettings, toggleAvatar, useSettings } from "./settings";
 import {
   newChat,
   searchChats,
@@ -28,6 +28,7 @@ const RUN: Record<Action, (event: KeyboardEvent) => void> = {
   sidebar: () => setSidebarOpen(!useStore.getState().sidebarOpen),
   thinking: () => setThinking(!useStore.getState().thinking),
   mode: () => changeSettings({ mode: isDark(useSettings.getState()) ? "light" : "dark" }),
+  avatar: toggleAvatar,
   settings: () => setSettingsOpen(!useStore.getState().settingsOpen),
 };
 
