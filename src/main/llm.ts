@@ -57,10 +57,12 @@ export interface Answer {
 
 /**
  * A rough count that errs on the high side. English averages about four
- * characters per token, and code and math use shorter ones.
+ * characters per token, and code and math use shorter ones. Every digit is a
+ * token of its own, so tables and logs take far more than their length suggests.
  */
 export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 3) + 8;
+  const digits = text.match(/\d/g)?.length ?? 0;
+  return Math.ceil((text.length - digits) / 3) + digits + 8;
 }
 
 /** What the model said before some tool calls, the calls, and their results. */

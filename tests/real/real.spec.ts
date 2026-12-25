@@ -90,7 +90,7 @@ test("a chat that fills up is summarized, and what matters is remembered", async
   await ask("My name is Ada, and my boat is called Kestrel. Reply with one short sentence.");
   const log = (day: number) =>
     Array.from(
-      { length: 95 },
+      { length: 150 },
       (_, i) => `Day ${day}, entry ${i}: wind ${(i * 7 + day) % 30} knots, all well on board.`,
     ).join("\n");
   await ask(`${log(1)}\n\nHow strong was the wind in entry 3? One line.`);

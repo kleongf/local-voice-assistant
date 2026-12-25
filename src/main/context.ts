@@ -113,7 +113,7 @@ export function contextUse(
   const keptIds = new Set(kept);
   const files = history
     .filter((message) => keptIds.has(message))
-    .reduce((sum, { fromFiles }) => sum + Math.ceil(fromFiles / 3), 0);
+    .reduce((sum, { fromFiles }) => sum + fromFiles, 0);
   const saved = chat && store.getSummary(chat.id);
   return {
     used,
