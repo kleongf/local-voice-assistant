@@ -99,10 +99,11 @@ export default function Composer({ pane }: { pane: number }) {
           >
             <Paperclip size={15} />
           </FilePicker>
-          <ThinkingToggle />
-          <MakeFileToggle />
-          <WebToggle />
-          <span className="flex-1" />
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+            <ThinkingToggle />
+            <MakeFileToggle />
+            <WebToggle />
+          </div>
           <ContextMeter />
           <MicButton />
           <AuiIf condition={(state) => !state.thread.isRunning}>
@@ -272,7 +273,7 @@ function Toggle({ on, title, onClick, children }: ToggleProps) {
       title={title}
       onClick={onClick}
       className={clsx(
-        "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium transition-colors duration-150",
+        "flex h-7 items-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors duration-150",
         on ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink",
       )}
     >
