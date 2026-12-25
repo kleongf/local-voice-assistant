@@ -158,6 +158,10 @@ const MIGRATIONS = [
   ALTER TABLE chats ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE messages ADD COLUMN changes TEXT;
   `,
+  // Commands that a project always allows, as JSON.
+  `
+  ALTER TABLE workspaces ADD COLUMN allowed TEXT NOT NULL DEFAULT '[]';
+  `,
 ];
 
 export interface ArtifactRow {
@@ -386,6 +390,7 @@ export class ChatStore {
       instructions: row.instructions as string,
       files: (files as Row[]).map(toFile),
       folder: row.folder as string | null,
+      allowed: JSON.parse(row.allowed as string) as string[],
       createdAt: row.created_at as number,
     };
   }
@@ -407,8 +412,20 @@ export class ChatStore {
       .run(changes.name ?? null, changes.instructions ?? null, id);
   }
 
+  /** What was allowed in one project says nothing about another. */
   setFolder(id: string, folder: string | null): void {
-    this.db.prepare("UPDATE workspaces SET folder = ? WHERE id = ?").run(folder, id);
+    this.db
+      .prepare(
+        `UPDATE workspaces SET folder = ?1,
+           allowed = CASE WHEN folder IS ?1 THEN allowed ELSE '[]' END WHERE id = ?2`,
+      )
+      .run(folder, id);
+  }
+
+  setAllowed(id: string, commands: string[]): void {
+    this.db
+      .prepare("UPDATE workspaces SET allowed = ? WHERE id = ?")
+      .run(JSON.stringify(commands), id);
   }
 
   /** Deletes its instructions and files too. Its chats stay, outside it. */

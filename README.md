@@ -15,10 +15,12 @@ Short files are read in full. Long ones are searched for the words in your quest
 
 ## Projects
 
-Choose a project folder on a workspace's page, and its chats can work on that project: search and read it, change files, and run commands. Two switches under the text box say how:
+Click **Work in a folder** under the text box and choose a project. The chat moves into a workspace for that folder, and every chat there can work on the project: search and read it, change files, and run commands. Two switches under the text box say how:
 
 - **Plan** only looks, and ends with a plan and a **Build this** button. **Build** makes changes. **Debug** has to run something that shows the problem before it may change a file.
 - **Ask for edits** shows you every change and command first. **Auto** goes ahead, and stops at a command that may be destructive or that the app cannot judge.
+
+**Always allow** lets one command, such as `node report.js`, run without asking from now on. The workspace's page lists these commands, and you can remove them there. Commands that may be destructive always ask.
 
 Commands can only write inside the project and a temporary folder, cannot read the rest of your home folder, and have no internet. **Undo** under an answer puts the files back that it changed. It does not undo Git commits, or changes in folders such as `node_modules`.
 

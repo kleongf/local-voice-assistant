@@ -5,6 +5,7 @@ import type {
   AssistantApi,
   Chat,
   ContextUse,
+  Decision,
   FileInfo,
   Message,
   Work,
@@ -273,6 +274,17 @@ export function useProject(): string | null {
   );
 }
 
+/** Give the open chat a project folder that the user picks. */
+export async function workInFolder(): Promise<void> {
+  const { chatId, workspaceId, pane } = get();
+  try {
+    const id = await api.workInFolder(chatId, workspaceId);
+    if (id && get().pane === pane) set({ workspaceId: id });
+  } catch (error) {
+    showError(error);
+  }
+}
+
 export async function setWork(work: Work): Promise<void> {
   const { chatId } = get();
   if (!chatId) set({ newWork: work });
@@ -287,9 +299,9 @@ export async function buildPlan(): Promise<void> {
   await sendMessage("Build this plan.");
 }
 
-export async function decideStep(stepId: string, allowed: boolean): Promise<void> {
+export async function decideStep(stepId: string, decision: Decision): Promise<void> {
   const { chatId } = get();
-  if (chatId) await api.decideStep(chatId, stepId, allowed).catch(showError);
+  if (chatId) await api.decideStep(chatId, stepId, decision).catch(showError);
 }
 
 export async function undoChanges(messageId: string): Promise<void> {

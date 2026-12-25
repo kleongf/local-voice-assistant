@@ -103,3 +103,48 @@ test("a step that waits when the app closes is never done", async ({ app }) => {
   await expect(app.page.getByRole("radio", { name: "Auto", exact: true })).toBeChecked();
   expect(existsSync(file)).toBe(true);
 });
+
+test("a command can be allowed from now on, and taken back", async ({ app }, info) => {
+  await openProject(app);
+  await app.send("write the report");
+  await expect(app.page.getByText("Not sure if destructive.")).toBeVisible();
+  await app.page.screenshot({ path: info.outputPath("always.png") });
+  await button(app, "Always allow").click();
+  await expect(app.answers.last()).toContainText("I am done.");
+  await app.send("write the report again");
+  await expect(app.answers).toHaveCount(2);
+  await expect(app.answers.last()).toContainText("I am done.");
+
+  await app.page.getByTitle("Open the workspace “New workspace”").click();
+  const list = app.page.getByRole("list", { name: "Commands that run without asking" });
+  await expect(list).toContainText("node report.js");
+  expect(await problems(app)).toEqual([]);
+  await app.page.screenshot({ path: info.outputPath("list.png") });
+  await button(app, "Ask again before node report.js").click();
+  await expect(list).toBeHidden();
+});
+
+test("a chat without a project can get one", async ({ app }, info) => {
+  const folder = join(app.dataFolder, "..", `shop-${Date.now()}`);
+  await mkdir(folder);
+  await app.open();
+  await app.electron.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+  }, folder);
+  await app.send("do you have terminal access?");
+  await expect(app.chat("Pretend title")).toBeVisible();
+  await app.page.screenshot({ path: info.outputPath("plain.png") });
+  await button(app, "Work in a folder").click();
+  await expect(app.page.getByRole("radio", { name: "Build", exact: true })).toBeChecked();
+  await expect(app.page.getByTitle(/^Open the workspace “shop-/)).toBeVisible();
+  await app.send("write the report");
+  await button(app, "Don’t allow").click();
+  await expect(app.answers.last()).toContainText("I am done.");
+
+  // The same folder does not make a second workspace.
+  await app.page.getByRole("button", { name: "New chat", exact: true }).click();
+  await button(app, "Work in a folder").click();
+  await app.send("hello");
+  await expect(app.answers.last()).toContainText("hello");
+  await expect(app.page.getByRole("button", { name: /^Chats in shop-/ })).toHaveCount(1);
+});

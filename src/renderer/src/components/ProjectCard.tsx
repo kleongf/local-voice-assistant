@@ -1,4 +1,4 @@
-import type { Danger, ToolStep } from "@shared/types";
+import type { Danger, Decision, ToolStep } from "@shared/types";
 import clsx from "clsx";
 import {
   ChevronDown,
@@ -118,10 +118,10 @@ export default function ProjectCard({ step, running }: { step: ToolStep; running
 
 function Question({ step }: { step: ToolStep }) {
   const [sent, setSent] = useState(false);
-  const { command, reason } = step.project!;
-  const decide = (allowed: boolean) => {
+  const { command, reason, canAlways } = step.project!;
+  const decide = (decision: Decision) => {
     setSent(true);
-    void decideStep(step.id, allowed);
+    void decideStep(step.id, decision);
   };
   return (
     <div
@@ -145,15 +145,26 @@ function Question({ step }: { step: ToolStep }) {
       <button
         type="button"
         disabled={sent}
-        onClick={() => decide(false)}
+        onClick={() => decide("no")}
         className="h-8 rounded-control px-3 font-medium shadow-btn hover:bg-hover disabled:opacity-50"
       >
         Don’t allow
       </button>
+      {canAlways && (
+        <button
+          type="button"
+          disabled={sent}
+          title="Runs exactly this command without asking from now on, in every chat of this workspace, even if the files it uses change."
+          onClick={() => decide("always")}
+          className="h-8 rounded-control px-3 font-medium shadow-btn hover:bg-hover disabled:opacity-50"
+        >
+          Always allow
+        </button>
+      )}
       <button
         type="button"
         disabled={sent}
-        onClick={() => decide(true)}
+        onClick={() => decide("once")}
         className="h-8 rounded-control bg-accent-fill px-3 font-medium text-on-accent hover:opacity-90 disabled:opacity-50"
       >
         {command ? "Run it" : "Allow"}

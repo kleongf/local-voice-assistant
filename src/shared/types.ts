@@ -52,6 +52,8 @@ export interface Workspace {
   files: FileInfo[];
   /** The project that its chats work on, if any. */
   folder: string | null;
+  /** Commands that run there without asking, word for word. */
+  allowed: string[];
   createdAt: number;
 }
 
@@ -69,6 +71,8 @@ export interface ProjectStep {
   state: "running" | "asking" | "done" | "declined" | "stopped";
   /** Why the user is asked, or was. */
   reason?: string;
+  /** The user can allow this command from now on. */
+  canAlways?: boolean;
   /** For a file. The patch is in the format of a diff. */
   change?: { path: string; patch: string };
   command?: {
@@ -80,6 +84,8 @@ export interface ProjectStep {
     timedOut: boolean;
   };
 }
+
+export type Decision = "no" | "once" | "always";
 
 export interface FileChange {
   path: string;
@@ -251,6 +257,11 @@ export interface AssistantApi {
   deleteWorkspace(id: string): Promise<void>;
   /** Lets the user pick the project folder of a workspace. */
   chooseFolder(workspaceId: string): Promise<void>;
+  /**
+   * Lets the user pick a project folder for a chat, or for a new one. Returns
+   * the workspace it is now in, or null if none was picked.
+   */
+  workInFolder(chatId: string | null, workspaceId: string | null): Promise<string | null>;
   /** The folder itself stays as it is. */
   removeFolder(workspaceId: string): Promise<void>;
 
@@ -269,7 +280,9 @@ export interface AssistantApi {
   stopAnswer(chatId: string): Promise<void>;
   setWork(chatId: string, work: Work): Promise<void>;
   /** Answer a step that is asking. */
-  decideStep(chatId: string, stepId: string, allowed: boolean): Promise<void>;
+  decideStep(chatId: string, stepId: string, decision: Decision): Promise<void>;
+  /** Ask about this command again from now on. */
+  forgetCommand(workspaceId: string, command: string): Promise<void>;
   /** Put the files back that an answer changed. */
   undoChanges(messageId: string): Promise<void>;
   onMessage(listener: (message: Message) => void): () => void;
