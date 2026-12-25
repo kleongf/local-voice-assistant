@@ -49,18 +49,19 @@ export const commandTool = (where: string) =>
 export const TOOLS = [
   tool(
     "write_file",
-    "Create a file the user can open, or replace all of an existing one. " +
+    "Make an artifact: a file the user can open and share with a link. Also replaces all of an existing one. " +
       "Only make a new one when the message says [Make a file is on]. " +
       "Markdown is shown formatted, and HTML is shown as a working web page. " +
+      "It cannot make a PDF or Word file, so make a .md file instead, and say so. " +
       "Put all CSS and JavaScript inside the HTML file, because it cannot load anything from the internet.",
     { name: file, content: { type: "string", description: "The whole file" } },
   ),
-  tool("edit_file", "Change one part of an existing file.", {
+  tool("edit_file", "Change one part of an existing file (artifact).", {
     name: file,
     old_text: { type: "string", description: "Text to replace, copied exactly from the file" },
     new_text: { type: "string", description: "What to put in its place" },
   }),
-  tool("read_file", "Read a file made earlier in this chat.", { name: file }),
+  tool("read_file", "Read a file (artifact) made earlier in this chat.", { name: file }),
   commandTool("this chat's own folder"),
 ];
 

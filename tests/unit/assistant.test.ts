@@ -19,7 +19,7 @@ import { Projects } from "../../src/main/project/projects";
 import { ChatStore } from "../../src/main/db";
 import type { AnswerEvents, PromptMessage } from "../../src/main/llm";
 import * as llm from "../../src/main/llm";
-import { MAKE_FILE, type ToolCall, withoutHeredoc } from "../../src/main/tools";
+import { MAKE_FILE, type ToolCall, TOOLS, withoutHeredoc } from "../../src/main/tools";
 
 /** One request to the pretend model, answered by the test. */
 interface Call {
@@ -271,6 +271,19 @@ describe("Assistant", () => {
     change.finish(false, write("reverse.py", "print(3)"));
     expect((await call(6)).prompt.at(-1)!.content).toContain("Saved reverse.py");
     expect((await artifacts.readByName(chat.id, "reverse.py")).content).toBe("print(3)");
+  });
+
+  test("the model is told which tool makes an artifact, and what to do about a PDF", async () => {
+    // It once said that it had no tool for "Create a summary PDF and save it as an artifact".
+    assistant.send(null, say("Save a summary PDF as an artifact"), file);
+    await call(0);
+    const { tools } = vi.mocked(llm.streamAnswer).mock.calls[0]![2];
+    expect(tools).toBe(TOOLS);
+    const { description } = TOOLS.map((tool) => tool.function).find(
+      ({ name }) => name === "write_file",
+    )!;
+    expect(description).toMatch(/^Make an artifact: .* link/);
+    expect(description).toMatch(/PDF or Word file, so make a \.md file instead/);
   });
 
   test("a command that only writes a file counts as write_file", () => {
