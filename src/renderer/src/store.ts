@@ -7,8 +7,10 @@ import type {
   ContextUse,
   FileInfo,
   Message,
+  Work,
   Workspace,
 } from "@shared/types";
+import { FIRST_WORK } from "@shared/types";
 import { toast } from "sonner";
 import { create } from "zustand";
 
@@ -55,6 +57,8 @@ interface State {
   thinking: boolean;
   /** What fills the model's context in the open chat. */
   context: ContextUse | null;
+  /** For a new chat that has no messages yet. */
+  newWork: Work;
   /** The files made in the open chat. */
   artifacts: Artifact[];
   openArtifactId: string | null;
@@ -78,6 +82,7 @@ export const useStore = create<State>(() => ({
   settingsOpen: false,
   thinking: localStorage.getItem(THINKING) === "true",
   context: null,
+  newWork: FIRST_WORK,
   artifacts: [],
   openArtifactId: null,
 }));
@@ -171,6 +176,7 @@ export function newChat(workspaceId: string | null = null): void {
     page: "chat",
     workspaceId,
     chatId: null,
+    newWork: FIRST_WORK,
     messages: [],
     artifacts: [],
     openArtifactId: null,
@@ -223,11 +229,15 @@ export async function openChat(chatId: string): Promise<void> {
 
 /** Returns false if the message could not be sent. */
 export async function sendMessage(text: string): Promise<boolean> {
-  const { chatId, pane, thinking, workspaceId } = get();
+  const { chatId, pane, thinking, workspaceId, newWork } = get();
   const attached = get().attachments[chatId ?? ""] ?? [];
   const fileIds = attached.flatMap(({ file }) => (file ? [file.id] : []));
   try {
-    const sent = await api.sendMessage(chatId, { text, fileIds, workspaceId }, { thinking });
+    const sent = await api.sendMessage(
+      chatId,
+      { text, fileIds, workspaceId, work: newWork },
+      { thinking },
+    );
     if (chatId === null) localStorage.removeItem(NEW_CHAT_DRAFT);
     changeAttachments(chatId, (all) => all.filter((one) => !attached.includes(one)));
     // Another chat may have been opened in the meantime.
@@ -253,6 +263,37 @@ export async function answerAgain(): Promise<void> {
 export async function stopAnswer(): Promise<void> {
   const { chatId } = get();
   if (chatId) await api.stopAnswer(chatId);
+}
+
+/** The project folder that the open chat works on, if any. */
+export function useProject(): string | null {
+  return useStore(
+    ({ workspaces, workspaceId }) =>
+      workspaces.find(({ id }) => id === workspaceId)?.folder ?? null,
+  );
+}
+
+export async function setWork(work: Work): Promise<void> {
+  const { chatId } = get();
+  if (!chatId) set({ newWork: work });
+  else await api.setWork(chatId, work).catch(showError);
+}
+
+/** Go from the plan in the open chat to doing it. */
+export async function buildPlan(): Promise<void> {
+  const chat = get().chats.find(({ id }) => id === get().chatId);
+  if (!chat) return;
+  await setWork({ ...chat.work, mode: "build" });
+  await sendMessage("Build this plan.");
+}
+
+export async function decideStep(stepId: string, allowed: boolean): Promise<void> {
+  const { chatId } = get();
+  if (chatId) await api.decideStep(chatId, stepId, allowed).catch(showError);
+}
+
+export async function undoChanges(messageId: string): Promise<void> {
+  await api.undoChanges(messageId).catch(showError);
 }
 
 export async function deleteChat(chatId: string): Promise<void> {

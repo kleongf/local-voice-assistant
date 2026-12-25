@@ -9,7 +9,6 @@ import {
   type PromptMessage,
   promptTokens,
 } from "./llm";
-import { TOOLS } from "./tools";
 
 /*
  * A chat that gets too long is compacted: the model summarizes it, and from
@@ -51,7 +50,12 @@ const sizeOf = (messages: HistoryMessage[]) => promptTokens(messages.flatMap(mes
  * exchange always stays, so that it can still be answered again.
  */
 export function planCompacting(
-  { system, earlier, partial }: { system: string; earlier: Earlier; partial: boolean },
+  {
+    system,
+    tools,
+    earlier,
+    partial,
+  }: { system: string; tools: object[]; earlier: Earlier; partial: boolean },
   history: SavedMessage[],
   question?: HistoryMessage,
 ): CompactPlan | null {
@@ -59,7 +63,7 @@ export function planCompacting(
   if (lastQuestion < 0) return null;
 
   const room = Math.max(
-    HISTORY_TOKENS - estimateTokens(system + JSON.stringify(TOOLS)) - MAX_SUMMARY_TOKENS,
+    HISTORY_TOKENS - estimateTokens(system + JSON.stringify(tools)) - MAX_SUMMARY_TOKENS,
     0,
   );
   const asked = question ? sizeOf([question]) : 0;
@@ -79,13 +83,19 @@ export function planCompacting(
 
   // Starts exactly like the last prompt, which the model server remembers, so
   // that the model hardly has to read anything.
-  const last = buildPrompt(system, history.slice(0, lastQuestion + 1), HISTORY_TOKENS, earlier);
+  const last = buildPrompt(
+    system,
+    history.slice(0, lastQuestion + 1),
+    HISTORY_TOKENS,
+    earlier,
+    tools,
+  );
   const messages = [...last.messages, ...history.slice(lastQuestion + 1).flatMap(messagePrompt)];
   return {
     messages: [...messages, { role: "user", content: REQUEST }],
     through: history[keepFrom - 1]!.position,
     partial: partial || last.trimmed,
-    used: promptTokens(messages) + estimateTokens(JSON.stringify(TOOLS)),
+    used: promptTokens(messages) + estimateTokens(JSON.stringify(tools)),
   };
 }
 

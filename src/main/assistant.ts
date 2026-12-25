@@ -6,6 +6,8 @@ import type {
   Message,
   NewMessage,
   ToolStep,
+  Work,
+  WorkMode,
   Workspace,
 } from "@shared/types";
 import { fitsWhole } from "@shared/files";
@@ -35,6 +37,9 @@ import {
   titleFromMessage,
   type TokensUsed,
 } from "./llm";
+import { ProjectAnswer } from "./project/answer";
+import { MAX_PROJECT_ROUNDS, MODE_PROMPTS, UNDONE } from "./project/modes";
+import type { Projects } from "./project/projects";
 import { runTool, TOOLS } from "./tools";
 
 interface Job {
@@ -42,6 +47,14 @@ interface Job {
   message: Message;
   options: AnswerOptions;
   abort: AbortController;
+  /** Set once the answer has been started. True if it was the chat's first. */
+  answering?: Promise<boolean>;
+  /** Waiting for the user to allow something. Other chats can go on. */
+  asking?: { stepId: string; decide: (allowed: boolean) => void };
+  /** Lets the next job have the model. */
+  giveTurn?: () => void;
+  /** Lets this one go on. */
+  resume?: () => void;
 }
 
 interface Events {
@@ -72,6 +85,7 @@ export class Assistant {
   constructor(
     private readonly store: ChatStore,
     private readonly artifacts: Artifacts,
+    private readonly projects: Projects,
     private readonly getServer: (signal: AbortSignal) => Promise<ChatServer>,
     private readonly events: Events,
   ) {}
@@ -80,7 +94,9 @@ export class Assistant {
     const content = message.text.trim();
     if (!content) throw new Error("The message is empty.");
     if (chatId) this.requireIdle(chatId);
-    const id = chatId ?? this.store.createChat(titleFromMessage(content), message.workspaceId).id;
+    const id =
+      chatId ??
+      this.store.createChat(titleFromMessage(content), message.workspaceId, message.work).id;
     this.store.addMessage(id, "user", content, "done", message.fileIds);
     this.store.saveDraft(id, "");
     this.store.addUsage({ messages: 1 });
@@ -116,7 +132,7 @@ export class Assistant {
     for (const job of this.jobs) if (job.chatId === chatId) job.abort.abort();
     // A waiting job is not being watched yet, so finish it here.
     for (const job of [...this.jobs]) {
-      if (job.chatId === chatId && job.message.status === "waiting" && job !== this.jobs[0]) {
+      if (job.chatId === chatId && !job.answering) {
         this.jobs.splice(this.jobs.indexOf(job), 1);
         this.finish(job, "stopped");
       }
@@ -126,9 +142,34 @@ export class Assistant {
   delete(chatId: string): void {
     this.stop(chatId);
     if (this.compacting === chatId) this.background?.abort();
+    this.projects.forget(chatId);
+    for (const { id, changes } of this.store.getMessages(chatId)) {
+      if (changes) void this.projects.restorePoints.forget(id);
+    }
     this.store.deleteChat(chatId);
     void this.artifacts.sync();
     this.chatsChanged();
+  }
+
+  setWork(chatId: string, work: Work): void {
+    this.store.setWork(chatId, work);
+    this.chatsChanged();
+  }
+
+  /** The user allows a step that is asking, or does not. */
+  decide(chatId: string, stepId: string, allowed: boolean): void {
+    const asking = this.jobs.find((job) => job.chatId === chatId)?.asking;
+    if (asking?.stepId === stepId) asking.decide(allowed);
+  }
+
+  /** Put the files back that an answer changed. */
+  async undo(messageId: string): Promise<void> {
+    const message = this.store.getMessage(messageId);
+    if (!message?.changes || message.changes.undone) return;
+    this.requireIdle(message.chatId);
+    await this.projects.restorePoints.undo(messageId);
+    message.changes = { ...message.changes, undone: true };
+    this.save(message);
   }
 
   /** Stop everything and save what has been written so far. */
@@ -146,12 +187,12 @@ export class Assistant {
     if (this.working) return;
     this.working = true;
     while (!this.closed) {
-      const job = this.jobs[0];
+      const job = this.jobs.find(({ asking }) => !asking);
       if (job) {
-        const isFirstAnswer = await this.answer(job);
-        this.jobs.shift();
-        if (isFirstAnswer && this.jobs.length === 0) await this.suggestTitle(job);
-        if (job.message.status === "done" && this.jobs.length === 0 && !this.closed) {
+        const isFirstAnswer = await this.takeTurn(job);
+        if (this.jobs.includes(job)) continue;
+        if (isFirstAnswer && this.isIdle()) await this.suggestTitle(job);
+        if (job.message.status === "done" && this.isIdle() && !this.closed) {
           await this.compactInBackground(job.chatId, COMPACT_FROM);
         }
       } else if (this.toCompact) {
@@ -163,6 +204,54 @@ export class Assistant {
       }
     }
     this.working = false;
+  }
+
+  /** No answer needs the model right now. */
+  private isIdle(): boolean {
+    return this.jobs.every(({ asking }) => asking);
+  }
+
+  /**
+   * Work on an answer until it is finished, or has to wait for the user.
+   * Returns true if it was a chat's first complete answer.
+   */
+  private async takeTurn(job: Job): Promise<boolean> {
+    const waits = new Promise<false>((resolve) => (job.giveTurn = () => resolve(false)));
+    if (job.answering) job.resume?.();
+    else {
+      job.answering = this.answer(job).finally(() => {
+        this.jobs.splice(this.jobs.indexOf(job), 1);
+      });
+    }
+    return Promise.race([job.answering, waits]);
+  }
+
+  /** Wait for the user's decision about a step, while other chats go on. */
+  private async ask(job: Job, step: ToolStep): Promise<boolean> {
+    const { signal } = job.abort;
+    let stopped = () => {};
+    const decided = new Promise<boolean>((resolve, reject) => {
+      stopped = () => reject(signal.reason as Error);
+      job.asking = { stepId: step.id, decide: resolve };
+    });
+    signal.addEventListener("abort", stopped);
+    this.chatsChanged();
+    job.giveTurn?.();
+    try {
+      // If it is stopped instead, it only has to be saved, which needs no turn.
+      signal.throwIfAborted();
+      const allowed = await decided;
+      const turn = new Promise<void>((resolve) => (job.resume = resolve));
+      delete job.asking;
+      this.background?.abort();
+      this.chatsChanged();
+      void this.work();
+      await turn;
+      signal.throwIfAborted();
+      return allowed;
+    } finally {
+      signal.removeEventListener("abort", stopped);
+    }
   }
 
   /** Summarize the older messages of a chat because the user asked to. */
@@ -185,14 +274,15 @@ export class Assistant {
     if (!this.store.getChat(chatId)) return;
     const plan = this.planCompacting(chatId);
     if (!plan || plan.used < from) return;
+    const { tools } = promptedBy(this.store, chatId);
     const compacted = await this.whileCompacting(chatId, plan, () =>
       this.inBackground(plan.messages, {
-        tools: TOOLS,
+        tools,
         maxTokens: MAX_SUMMARY_TOKENS,
         timeout: 180_000,
       }),
     );
-    if (!compacted || this.jobs.length > 0 || this.closed) return;
+    if (!compacted || !this.isIdle() || this.closed) return;
     // Read the shorter chat now, so that the next answer starts quickly.
     const history = this.store.getHistory(chatId);
     const lastQuestion = history.findLastIndex(({ role }) => role === "user");
@@ -202,14 +292,15 @@ export class Assistant {
       history.slice(0, lastQuestion + 1),
       HISTORY_TOKENS,
       earlier,
+      tools,
     );
     this.rereading = chatId;
     await this.inBackground(messages, {
-      tools: TOOLS,
+      tools,
       maxTokens: 1,
       timeout: 120_000,
       onReading: (done, total) => {
-        const next = this.jobs[0];
+        const next = this.jobs.find(({ asking }) => !asking);
         if (next?.chatId !== chatId) return;
         next.message.reading = done / total;
         this.events.onMessage({ ...next.message });
@@ -242,7 +333,8 @@ export class Assistant {
     const { message, abort, chatId } = job;
     const history = this.store.getHistory(chatId).filter(({ id }) => id !== message.id);
     const question = history.pop()!;
-    const plan = planCompacting(promptedBy(this.store, chatId), history, question);
+    const prompted = promptedBy(this.store, chatId);
+    const plan = planCompacting(prompted, history, question);
     if (!plan) return false;
     message.compacting = true;
     this.events.onMessage({ ...message });
@@ -254,7 +346,7 @@ export class Assistant {
           plan.messages,
           {
             thinking: false,
-            tools: TOOLS,
+            tools: prompted.tools,
             maxTokens: MAX_SUMMARY_TOKENS,
             signal: abort.signal,
           },
@@ -288,15 +380,20 @@ export class Assistant {
     try {
       const server = await this.getServer(abort.signal);
       abort.signal.throwIfAborted();
-      let prompt = this.buildPrompt(job);
+      const chat = this.store.getChat(job.chatId)!;
+      const { mode } = chat.work;
+      let prompt = this.buildPrompt(job, mode);
       if (prompt.trimmed && (await this.compactForAnswer(job, server))) {
         abort.signal.throwIfAborted();
-        prompt = this.buildPrompt(job);
+        prompt = this.buildPrompt(job, mode);
       }
       message.trimmed = prompt.trimmed || prompt.partial;
       message.sources = prompt.sources;
       message.status = "streaming";
       this.save(message);
+      const { folder } = prompt;
+      const project = folder ? await this.startProject(job, folder, mode) : null;
+      const maxRounds = project ? MAX_PROJECT_ROUNDS : MAX_TOOL_ROUNDS;
       for (let round = 0; ; round++) {
         const contentBefore = message.content.length;
         const thinkingBefore = message.thinking.length;
@@ -307,7 +404,7 @@ export class Assistant {
         const { cutOff, calls } = await streamAnswer(
           server,
           prompt.messages,
-          { thinking: options.thinking, tools: TOOLS, signal: abort.signal },
+          { thinking: options.thinking, tools: prompt.tools, signal: abort.signal },
           {
             onReading: (done, total) => {
               if (total < SHOW_READING_FROM_TOKENS) return;
@@ -360,15 +457,26 @@ export class Assistant {
         const steps: ToolStep[] = [];
         for (const call of calls) {
           abort.signal.throwIfAborted();
+          if (project) {
+            if (project.isStuck(call)) {
+              message.error = "The model tried the same thing again and again, so it was stopped.";
+              break;
+            }
+            steps.push(await project.run(call, at, round));
+            if (this.closed) return false;
+            continue;
+          }
           const result = await runTool(this.artifacts, job.chatId, call);
           if (this.closed) return false;
           steps.push({ ...call, ...result, at, round });
           message.steps = [...message.steps, steps.at(-1)!];
           this.save(message);
         }
-        if (cutOff) break;
-        if (round + 1 >= MAX_TOOL_ROUNDS) {
-          message.error = "The model kept using tools without finishing, so it was stopped.";
+        if (message.error) break;
+        if (round + 1 >= maxRounds) {
+          message.error = project
+            ? `This took ${maxRounds} steps, so it was paused. Send “Continue” to go on.`
+            : "The model kept using tools without finishing, so it was stopped.";
           break;
         }
         prompt.messages.push(
@@ -397,8 +505,48 @@ export class Assistant {
     }
   }
 
+  private async startProject(job: Job, folder: string, mode: WorkMode): Promise<ProjectAnswer> {
+    const { chatId, message, abort } = job;
+    const { projects, store } = this;
+    const files = await projects.files(chatId, folder);
+    const restore = await projects.restorePoints.start(message.id, files.folder);
+    const before = store.getMessages(chatId).findLast(({ id, role }) => {
+      return role === "assistant" && id !== message.id;
+    });
+    const reproduced = before?.steps.some(({ project }) => {
+      return project?.command && project.state === "done";
+    });
+    let lastShown = 0;
+    return new ProjectAnswer(
+      files,
+      restore,
+      mode,
+      message,
+      reproduced ?? false,
+      {
+        isAuto: () => store.getChat(chatId)?.work.auto ?? false,
+        ask: (step) => this.ask(job, step),
+        show: () => {
+          if (Date.now() - lastShown < SHOW_EVERY_MS) return;
+          lastShown = Date.now();
+          this.events.onMessage({ ...message });
+        },
+        save: () => {
+          if (!this.closed) this.save(message);
+        },
+      },
+      abort.signal,
+    );
+  }
+
   /** Collects what the model reads, and picks passages from files for it. */
-  private buildPrompt(job: Job): {
+  private buildPrompt(
+    job: Job,
+    mode: WorkMode,
+  ): {
+    /** The project to work on, if any. */
+    folder: string | null;
+    tools: object[];
     messages: PromptMessage[];
     trimmed: boolean;
     partial: boolean;
@@ -406,7 +554,8 @@ export class Assistant {
     isFirst: boolean;
   } {
     const { store } = this;
-    const { workspace, system, earlier, partial } = promptedBy(store, job.chatId);
+    const { workspace, system, tools, earlier, partial } = promptedBy(store, job.chatId);
+    const folder = workspace?.folder ?? null;
     const saved = store.getMessages(job.chatId).filter(({ id }) => id !== job.message.id);
     const question = saved.at(-1)!;
     const whole = fitsWhole(workspace?.files ?? []);
@@ -422,7 +571,8 @@ export class Assistant {
     const history = store.getHistory(job.chatId).filter(({ id }) => id !== job.message.id);
     const newest = history.at(-1)!;
     newest.content = question.content;
-    let prompt = buildPrompt(system, history, HISTORY_TOKENS, earlier);
+    const undone = saved.findLast(({ role }) => role === "assistant")?.changes?.undone;
+    let prompt = buildPrompt(system, history, HISTORY_TOKENS, earlier, tools);
     let sources: FileUse[] = [];
     // The files can push old messages out, along with passages that were in
     // them. In that case, choose once more, knowing what is really left.
@@ -435,13 +585,22 @@ export class Assistant {
         others,
         seen: seen.replace(newest.content, () => ""),
       });
-      newest.content = files.context ? `${files.context}\n\n${question.content}` : question.content;
-      store.saveContext(question.id, files.context);
+      // The mode goes here, because a change in the system prompt would make the
+      // model read the whole chat again.
+      const context = [
+        folder && undone ? UNDONE : "",
+        folder ? MODE_PROMPTS[mode] : "",
+        files.context,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      newest.content = context ? `${context}\n\n${question.content}` : question.content;
+      store.saveContext(question.id, context);
       sources = [...shared, ...files.uses];
-      prompt = buildPrompt(system, history, HISTORY_TOKENS, earlier);
+      prompt = buildPrompt(system, history, HISTORY_TOKENS, earlier, tools);
       if (prompt.messages.length === before) break;
     }
-    return { ...prompt, partial, sources, isFirst: saved.length === 1 };
+    return { ...prompt, folder, tools, partial, sources, isFirst: saved.length === 1 };
   }
 
   private save(message: Message): void {
@@ -486,7 +645,7 @@ export class Assistant {
    * the first answer after a launch takes several seconds longer to start.
    */
   async warmUp(): Promise<void> {
-    if (this.jobs.length > 0) return;
+    if (!this.isIdle()) return;
     await this.inBackground(
       [...buildPrompt(SYSTEM_PROMPT, []).messages, { role: "user", content: "Hi" }],
       // Opening the app is not using it.
@@ -540,6 +699,12 @@ export class Assistant {
   }
 
   chatsChanged(): void {
-    this.events.onChats(this.store.listChats());
+    this.events.onChats(this.listChats());
+  }
+
+  listChats(): Chat[] {
+    const waiting = this.jobs.filter(({ asking, abort }) => asking && !abort.signal.aborted);
+    const asking = new Set(waiting.map(({ chatId }) => chatId));
+    return this.store.listChats().map((chat) => ({ ...chat, asking: asking.has(chat.id) }));
   }
 }

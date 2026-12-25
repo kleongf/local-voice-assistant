@@ -17,19 +17,30 @@ import {
   Code,
   Copy,
   FileText,
+  Hammer,
   MessageCircleQuestion,
   RotateCcw,
   Sigma,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { tone } from "../colors";
-import { answerAgain, openWorkspace, sendMessage, stopAnswer, useStore } from "../store";
+import {
+  answerAgain,
+  buildPlan,
+  openWorkspace,
+  sendMessage,
+  stopAnswer,
+  useProject,
+  useStore,
+} from "../store";
 import { useVoice } from "../voice";
 import Avatar from "./Avatar";
 import ArtifactCard from "./ArtifactCard";
+import ChangesBar from "./ChangesBar";
 import Composer from "./Composer";
 import FileChip from "./FileChip";
 import Markdown from "./Markdown";
+import ProjectCard from "./ProjectCard";
 import SummaryMark from "./SummaryMark";
 import Thinking from "./Thinking";
 
@@ -108,8 +119,14 @@ function convertMessage(message: Message): ThreadMessageLike {
   };
 }
 
+interface ShownStep {
+  step: ToolStep;
+  running: boolean;
+}
+
 /** The text with each tool call at the place where the model made it. */
-function splitAtSteps({ content, steps }: Message) {
+function splitAtSteps(message: Message) {
+  const { content, steps } = message;
   const parts: Exclude<ThreadMessageLike["content"], string>[number][] = [];
   let from = 0;
   const addText = (to: number) => {
@@ -125,7 +142,7 @@ function splitAtSteps({ content, steps }: Message) {
       toolName: step.name,
       argsText: step.arguments,
       result: step.result,
-      artifact: step,
+      artifact: { step, running: isAnswering(message) } satisfies ShownStep,
     });
   }
   addText(content.length);
@@ -133,7 +150,12 @@ function splitAtSteps({ content, steps }: Message) {
 }
 
 function StepCard({ artifact }: { artifact?: unknown }) {
-  return <ArtifactCard step={artifact as ToolStep} />;
+  const { step, running } = artifact as ShownStep;
+  return step.project ? (
+    <ProjectCard step={step} running={running} />
+  ) : (
+    <ArtifactCard step={step} />
+  );
 }
 
 function convertStatus(message: Message): NonNullable<ThreadMessageLike["status"]> {
@@ -259,9 +281,11 @@ function AssistantMessage() {
       {(message.content || message.steps.length > 0) && (
         <MessagePrimitive.Parts components={{ Text: Markdown, tools: { Override: StepCard } }} />
       )}
-      {(message.writing !== undefined || (!message.content && !message.thinking)) && (
-        <Progress message={message} />
-      )}
+      {(message.writing !== undefined ||
+        (!message.content && !message.thinking) ||
+        message.steps.at(-1)?.at === message.content.length) && <Progress message={message} />}
+      {message.changes && !isAnswering(message) && <ChangesBar message={message} />}
+      <BuildThis message={message} />
       {message.status === "stopped" && <Notice>You stopped this answer.</Notice>}
       {message.error && (
         <p role="alert" className="mt-2 text-[13px] text-red-ink">
@@ -296,6 +320,26 @@ function AssistantMessage() {
   );
 }
 
+/** Turns a finished plan into work. */
+function BuildThis({ message }: { message: Message }) {
+  const folder = useProject();
+  const planned = useStore(({ chats, chatId, messages }) => {
+    const chat = chats.find(({ id }) => id === chatId);
+    return chat?.work.mode === "plan" && messages.at(-1)?.id === message.id;
+  });
+  if (!folder || !planned || message.status !== "done") return null;
+  return (
+    <button
+      type="button"
+      title="Switches to Build and starts with this plan"
+      onClick={() => void buildPlan()}
+      className="mt-3 flex h-8 items-center gap-1.5 rounded-control px-3 text-[13px] font-medium shadow-btn hover:bg-hover"
+    >
+      <Hammer size={14} /> Build this
+    </button>
+  );
+}
+
 const actionButton =
   "flex size-7 items-center justify-center rounded-[8px] transition-colors duration-150 hover:bg-hover hover:text-ink";
 
@@ -320,13 +364,20 @@ function Sources({ message }: { message: Message }) {
 function Progress({ message }: { message: Message }) {
   const loading = useStore((state) => state.status.chat.state === "starting");
   const alone = useStore((state) => state.chats.filter((chat) => chat.busy).length < 2);
+  const project = useProject();
+  const step = message.steps.at(-1);
   if (!isAnswering(message)) return null;
-  let text = "Thinking of an answer";
+  // The step's own card says what is going on.
+  if (step?.project && ["running", "asking"].includes(step.project.state)) return null;
+  let text = step ? "Thinking about the next step" : "Thinking of an answer";
   if (message.compacting) {
     text = "Summarizing earlier messages to make room";
   } else if (message.writing !== undefined) {
     // A token is about three quarters of a word.
-    text = `Writing a file: about ${Math.round(message.writing * 0.75)} words so far`;
+    const words = Math.round(message.writing * 0.75);
+    text = project
+      ? `Preparing the next step: about ${words} words so far`
+      : `Writing a file: about ${words} words so far`;
   } else if (message.reading !== undefined) {
     text = `Reading: ${Math.round(message.reading * 100)}%`;
   } else if (message.status === "waiting") {

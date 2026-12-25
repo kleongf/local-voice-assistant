@@ -6,10 +6,14 @@ import type {
   DayUsage,
   FileInfo,
   Message,
+  ProjectChanges,
   SearchResult,
   ToolStep,
+  Work,
+  WorkMode,
   Workspace,
 } from "@shared/types";
+import { FIRST_WORK } from "@shared/types";
 import { dayOf } from "@shared/days";
 import { estimateTokens, type HistoryMessage } from "./llm";
 import { splitIntoPassages } from "./passages";
@@ -147,6 +151,13 @@ const MIGRATIONS = [
     SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS day, COUNT(*)
     FROM messages WHERE role = 'user' GROUP BY day;
   `,
+  // Project folders, how a chat works on one, and what an answer changed there.
+  `
+  ALTER TABLE workspaces ADD COLUMN folder TEXT;
+  ALTER TABLE chats ADD COLUMN mode TEXT NOT NULL DEFAULT 'build';
+  ALTER TABLE chats ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE messages ADD COLUMN changes TEXT;
+  `,
 ];
 
 export interface ArtifactRow {
@@ -194,6 +205,8 @@ function toChat(row: Row): Chat {
     busy: row.busy === 1,
     workspaceId: row.workspace_id as string | null,
     archived: row.archived === 1,
+    work: { mode: row.mode as WorkMode, auto: row.auto === 1 },
+    asking: false,
   };
 }
 
@@ -226,6 +239,7 @@ function toMessage(row: Row, files: FileInfo[]): Message {
     thinking: row.thinking as string,
     thinkingMs: row.thinking_ms as number,
     steps: JSON.parse(row.steps as string) as ToolStep[],
+    changes: JSON.parse((row.changes as string | null) ?? "null") as ProjectChanges | null,
     status: row.status as Message["status"],
     error: row.error as string | null,
     trimmed: row.trimmed === 1,
@@ -308,16 +322,22 @@ export class ChatStore {
     return row ? toChat(row as Row) : null;
   }
 
-  createChat(title: string, workspaceId: string | null = null): Chat {
+  createChat(title: string, workspaceId: string | null = null, work = FIRST_WORK): Chat {
     const id = randomUUID();
     const now = Date.now();
     this.db
       .prepare(
-        `INSERT INTO chats (id, title, workspace_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO chats (id, title, workspace_id, mode, auto, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, title, workspaceId, now, now);
+      .run(id, title, workspaceId, work.mode, work.auto ? 1 : 0, now, now);
     return this.getChat(id)!;
+  }
+
+  setWork(chatId: string, { mode, auto }: Work): void {
+    this.db
+      .prepare("UPDATE chats SET mode = ?, auto = ? WHERE id = ?")
+      .run(mode, auto ? 1 : 0, chatId);
   }
 
   /** Rename a chat because the user asked to. */
@@ -365,6 +385,7 @@ export class ChatStore {
       name: row.name as string,
       instructions: row.instructions as string,
       files: (files as Row[]).map(toFile),
+      folder: row.folder as string | null,
       createdAt: row.created_at as number,
     };
   }
@@ -384,6 +405,10 @@ export class ChatStore {
            instructions = COALESCE(?, instructions) WHERE id = ?`,
       )
       .run(changes.name ?? null, changes.instructions ?? null, id);
+  }
+
+  setFolder(id: string, folder: string | null): void {
+    this.db.prepare("UPDATE workspaces SET folder = ? WHERE id = ?").run(folder, id);
   }
 
   /** Deletes its instructions and files too. Its chats stay, outside it. */
@@ -585,7 +610,7 @@ export class ChatStore {
     this.db
       .prepare(
         `UPDATE messages SET content = ?, thinking = ?, thinking_ms = ?, steps = ?,
-           status = ?, error = ?, trimmed = ?, sources = ? WHERE id = ?`,
+           status = ?, error = ?, trimmed = ?, sources = ?, changes = ? WHERE id = ?`,
       )
       .run(
         message.content,
@@ -596,6 +621,7 @@ export class ChatStore {
         message.error,
         message.trimmed ? 1 : 0,
         JSON.stringify(message.sources),
+        message.changes && JSON.stringify(message.changes),
         message.id,
       );
   }

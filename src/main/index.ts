@@ -4,6 +4,7 @@ import { extname, join } from "node:path";
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   Menu,
   nativeTheme,
@@ -20,6 +21,7 @@ import {
   MAX_RECORDING_SECONDS,
   SAMPLE_RATE,
   type SetupState,
+  type Work,
 } from "@shared/types";
 import {
   MAX_FILE_BYTES,
@@ -35,6 +37,7 @@ import { readCloud } from "./cloud";
 import { contextUse } from "./context";
 import { ChatStore } from "./db";
 import { ChatModel, SpeechModel } from "./models";
+import { Projects } from "./project/projects";
 import { readFileInBackground } from "./read-file";
 import { SettingsFile } from "./settings";
 import { prepare, type SetupPaths } from "./setup";
@@ -206,6 +209,12 @@ function text(value: unknown, limit = 200): string {
   return value;
 }
 
+function checkWork(value: unknown): Work {
+  const { mode, auto } = (value ?? {}) as Unvalidated<Work>;
+  if (mode !== "plan" && mode !== "build" && mode !== "debug") throw new Error("Invalid mode.");
+  return { mode, auto: auto === true };
+}
+
 /** What the window sends is checked here, so its types are not assumed. */
 type Unchecked<Args extends unknown[]> = { [Index in keyof Args]: unknown };
 
@@ -245,7 +254,17 @@ function main(): void {
     (id) => artifacts.read(id),
     log,
   );
-  const assistant = new Assistant(store, artifacts, (signal) => chat.server(signal), {
+  const projects = new Projects(
+    dataFolder,
+    join(dataFolder, "restore"),
+    app.isPackaged
+      ? join(process.resourcesPath, "rg")
+      : join(
+          app.getAppPath(),
+          `node_modules/@vscode/ripgrep-${process.platform}-${process.arch}/bin/rg`,
+        ),
+  );
+  const assistant = new Assistant(store, artifacts, projects, (signal) => chat.server(signal), {
     onMessage: (message) => send(EVENTS.message, message),
     onChats: (chats) => send(EVENTS.chats, chats),
     onWorkspaces: (workspaces) => send(EVENTS.workspaces, workspaces),
@@ -293,7 +312,7 @@ function main(): void {
     },
     getStatus: status,
     retrySetup: startModels,
-    listChats: () => store.listChats(),
+    listChats: () => assistant.listChats(),
     searchChats: (query) => store.search(text(query)),
     openChat: (id) => {
       const found = store.getChat(text(id));
@@ -334,6 +353,23 @@ function main(): void {
       assistant.workspacesChanged();
       assistant.chatsChanged();
     },
+    chooseFolder: async (id) => {
+      const workspaceId = text(id);
+      const { filePaths } = await dialog.showOpenDialog(window!, {
+        message: "Choose the project this workspace works on.",
+        buttonLabel: "Choose",
+        properties: ["openDirectory", "createDirectory"],
+      });
+      const folder = filePaths[0];
+      if (!folder) return;
+      projects.check(folder);
+      store.setFolder(workspaceId, folder);
+      assistant.workspacesChanged();
+    },
+    removeFolder: (id) => {
+      store.setFolder(text(id), null);
+      assistant.workspacesChanged();
+    },
     addFile: async (id, name, bytes) => {
       const workspaceId = workspace(id);
       const fileName = text(name, 300);
@@ -358,7 +394,7 @@ function main(): void {
       assistant.workspacesChanged();
     },
     sendMessage: (id, message, chosen) => {
-      const { text: content, fileIds, workspaceId } = message as Unvalidated<NewMessage>;
+      const { text: content, fileIds, workspaceId, work } = message as Unvalidated<NewMessage>;
       if (!Array.isArray(fileIds) || fileIds.length > MAX_FILES_PER_MESSAGE) {
         throw new Error("Invalid files.");
       }
@@ -368,12 +404,16 @@ function main(): void {
           text: text(content, MAX_MESSAGE_LENGTH),
           fileIds: fileIds.map((fileId) => text(fileId)),
           workspaceId: workspace(workspaceId),
+          ...(work !== undefined && { work: checkWork(work) }),
         },
         options(chosen),
       );
     },
     answerAgain: (id, chosen) => assistant.answerAgain(text(id), options(chosen)),
     stopAnswer: (id) => assistant.stop(text(id)),
+    setWork: (id, work) => assistant.setWork(text(id), checkWork(work)),
+    decideStep: (id, stepId, allowed) => assistant.decide(text(id), text(stepId), allowed === true),
+    undoChanges: (id) => assistant.undo(text(id)),
     getContext: (id, workspaceId) => ({
       ...contextUse(
         store,

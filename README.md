@@ -13,6 +13,15 @@ Group chats into a workspace to give them shared instructions and files. Attach 
 
 Short files are read in full. Long ones are searched for the words in your question, and the answer says when only parts were read.
 
+## Projects
+
+Choose a project folder on a workspace's page, and its chats can work on that project: search and read it, change files, and run commands. Two switches under the text box say how:
+
+- **Plan** only looks, and ends with a plan and a **Build this** button. **Build** makes changes. **Debug** has to run something that shows the problem before it may change a file.
+- **Ask for edits** shows you every change and command first. **Auto** goes ahead, and stops at a command that may be destructive or that the app cannot judge.
+
+Commands can only write inside the project and a temporary folder, cannot read the rest of your home folder, and have no internet. **Undo** under an answer puts the files back that it changed. It does not undo Git commits, or changes in folders such as `node_modules`.
+
 ## Settings
 
 Open settings from the bottom of the sidebar, the menu bar, or with Command+Comma:
@@ -87,6 +96,7 @@ npm run dev
 |---|---|
 | `npm run typecheck`, `npm run lint` | Types, common mistakes, and formatting |
 | `npm test` | Saving, searching, prompts, and the click-or-hold timing |
+| `npm run test:trial` | Whether the real model can do 20 small project jobs, and whether the sandbox holds, on a Mac |
 | `npm run test:app` | The real window with pretend models, using Playwright and axe. It stays hidden, so you can keep working. To watch it, set `ASSISTANT_HIDDEN=0`. |
 | `npm run test:python` | The Python processes with tiny random models |
 | `npm run test:real` | The app with the real models, on a Mac. Set `ASSISTANT_APP` to test a packaged copy. |

@@ -110,6 +110,14 @@
   background: oklch(var(--tone-tile-l) calc(0.05 * var(--tint)) var(--tone));
 }
 
+/* Lines of a change to a file. */
+.patch-added {
+  background: oklch(var(--tone-tile-l) 0.05 150);
+}
+.patch-removed {
+  background: oklch(var(--tone-tile-l) 0.05 25);
+}
+
 /* A soft light in both hues behind an empty chat. */
 .welcome {
   background:

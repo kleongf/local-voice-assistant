@@ -11,6 +11,7 @@ import { DropArea, FilePicker } from "./FileInput";
 import ContextMeter from "./ContextMeter";
 import FileChip from "./FileChip";
 import MicButton from "./MicButton";
+import WorkBar from "./WorkBar";
 
 const SAVE_DRAFT_AFTER_MS = 400;
 
@@ -78,6 +79,7 @@ export default function Composer({ pane }: { pane: number }) {
           }
           className="min-h-7 w-full resize-none bg-transparent px-2 py-1.5 text-(length:--text) leading-[1.45] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3"
         />
+        <WorkBar />
         <div className="flex items-center gap-1">
           <FilePicker
             onFiles={attach}

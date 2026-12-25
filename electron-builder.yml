@@ -14,6 +14,9 @@ extraResources:
   # Copied there by "npm run package". It installs Python on the first launch.
   - from: build/uv
     to: uv
+  # Searches project folders.
+  - from: node_modules/@vscode/ripgrep-darwin-arm64/bin/rg
+    to: rg
 publish: null
 mac:
   target:

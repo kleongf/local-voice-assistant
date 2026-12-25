@@ -165,6 +165,7 @@ test("a second chat waits its turn", async ({ app }) => {
   await expect(app.page.getByText("Waiting for the answer in another chat")).toBeVisible();
   await app.chat("answer slowly").click();
   await app.page.getByRole("button", { name: "Stop answering" }).click();
-  await app.chat("second question").click();
+  // It may already have been answered and named.
+  await app.page.getByRole("button", { name: /^(second question|Pretend title)$/ }).click();
   await expect(app.answers.last()).toContainText("You said: second question");
 });
