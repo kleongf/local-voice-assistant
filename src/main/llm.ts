@@ -1,11 +1,25 @@
+import type { ToolStep } from "@shared/types";
 import { HISTORY_TOKENS, MAX_ANSWER_TOKENS, SAMPLING } from "./config";
+import { type ToolCall, TOOLS } from "./tools";
 
 export const MODEL_STOPPED =
   "The chat model stopped before it finished. It is restarting, so try again.";
 
+/** The model server drops a tool call that it cannot make sense of. */
+const BROKEN_TOOL_CALL = "The model tried to make a file but got the format wrong. Try again.";
+
 export interface PromptMessage {
-  role: "system" | "user" | "assistant";
+  role: "system" | "user" | "assistant" | "tool";
   content: string;
+  /** Only within the answer being written, as Qwen recommends. */
+  reasoning_content?: string;
+  tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
+  tool_call_id?: string;
+}
+
+/** A saved message, with what the model did while writing it. */
+export interface HistoryMessage extends Pick<PromptMessage, "role" | "content"> {
+  steps?: ToolStep[];
 }
 
 export interface ChatServer {
@@ -17,6 +31,14 @@ export interface AnswerEvents {
   /** The model is reading the prompt. */
   onReading?: (done: number, total: number) => void;
   onDelta: (delta: { content: string; thinking: string }) => void;
+  /** The model is writing a tool call, which arrives only when it is complete. */
+  onWriting?: (tokens: number) => void;
+}
+
+export interface Answer {
+  /** It was cut off at the length limit. */
+  cutOff: boolean;
+  calls: ToolCall[];
 }
 
 /**
@@ -27,24 +49,77 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 3) + 8;
 }
 
+/** What the model said before some tool calls, the calls, and their results. */
+export function roundPrompt(
+  content: string,
+  steps: Pick<ToolStep, "id" | "name" | "arguments" | "result">[],
+  reasoning?: string,
+): PromptMessage[] {
+  return [
+    {
+      role: "assistant",
+      content,
+      ...(reasoning && { reasoning_content: reasoning }),
+      tool_calls: steps.map(({ id, name, arguments: given }) => ({
+        id,
+        type: "function",
+        function: { name, arguments: given },
+      })),
+    },
+    ...steps.map(({ id, result }) => ({
+      role: "tool" as const,
+      content: result,
+      tool_call_id: id,
+    })),
+  ];
+}
+
+/** A saved message the way the model first wrote or read it. */
+function messagePrompt({ role, content, steps = [] }: HistoryMessage): PromptMessage[] {
+  const prompt: PromptMessage[] = [];
+  let from = 0;
+  for (const round of new Set(steps.map((step) => step.round))) {
+    const together = steps.filter((step) => step.round === round);
+    const at = together[0]!.at;
+    prompt.push(...roundPrompt(content.slice(from, at).trim(), together));
+    from = at;
+  }
+  const rest = steps.length ? content.slice(from).trim() : content;
+  if (rest.trim()) prompt.push({ role, content: rest });
+  return prompt;
+}
+
+function promptTokens(prompt: PromptMessage[]): number {
+  return prompt.reduce(
+    (sum, { content, tool_calls }) =>
+      sum + estimateTokens(content + (tool_calls ? JSON.stringify(tool_calls) : "")),
+    0,
+  );
+}
+
 /**
  * Turn a saved chat into a prompt, leaving out the oldest messages if it is
  * too long. Earlier reasoning is never included, as Qwen recommends.
  *
  * The model server remembers what it has read, but only if the next prompt
  * starts the same way. So a chat that outgrows the limit is cut to half of it
- * at once, and then keeps the same start for many messages.
+ * at once, and then keeps the same start for many messages. The model may then
+ * have forgotten files it made, so it is told their names.
  *
- * What the system prompt takes comes off the limit first. It is never cut.
+ * What the system prompt and the tools take comes off the limit first. They are
+ * never cut.
  */
 export function buildPrompt(
   system: string,
-  history: Pick<PromptMessage, "role" | "content">[],
+  history: HistoryMessage[],
   limit = HISTORY_TOKENS,
+  fileNames: string[] = [],
 ): { messages: PromptMessage[]; trimmed: boolean } {
-  const usable = history.filter((message) => message.content.trim() !== "");
-  const sizes = usable.map((message) => estimateTokens(message.content));
-  const room = Math.max(limit - estimateTokens(system), 0);
+  const usable = history
+    .map((message) => ({ role: message.role, prompt: messagePrompt(message) }))
+    .filter(({ prompt }) => prompt.length > 0);
+  const sizes = usable.map(({ prompt }) => promptTokens(prompt));
+  const room = Math.max(limit - estimateTokens(system + JSON.stringify(TOOLS)), 0);
   let used = 0;
   let start = 0;
   sizes.forEach((size, index) => {
@@ -55,10 +130,12 @@ export function buildPrompt(
   });
   // A conversation should not open with an answer to a missing question.
   while (start < usable.length - 1 && usable[start]!.role === "assistant") start++;
+  const files =
+    start > 0 && fileNames.length ? `\n- Files you made in this chat: ${fileNames.join(", ")}` : "";
   return {
     messages: [
-      { role: "system", content: system },
-      ...usable.slice(start).map(({ role, content }) => ({ role, content })),
+      { role: "system", content: system + files },
+      ...usable.slice(start).flatMap(({ prompt }) => prompt),
     ],
     trimmed: start > 0,
   };
@@ -79,16 +156,23 @@ export async function* readLines(body: AsyncIterable<Uint8Array>): AsyncGenerato
 }
 
 interface StreamChunk {
-  choices?: { finish_reason?: string | null; delta?: { content?: string; reasoning?: string } }[];
+  choices?: {
+    finish_reason?: string | null;
+    delta?: {
+      content?: string;
+      reasoning?: string;
+      tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+    };
+  }[];
 }
 
-/** Ask for an answer. Returns true if it was cut off at the length limit. */
+/** Ask for an answer. */
 export async function streamAnswer(
   server: ChatServer,
   messages: PromptMessage[],
-  options: { thinking: boolean; maxTokens?: number; signal: AbortSignal },
-  { onReading, onDelta }: AnswerEvents,
-): Promise<boolean> {
+  options: { thinking: boolean; tools?: object[]; maxTokens?: number; signal: AbortSignal },
+  { onReading, onDelta, onWriting }: AnswerEvents,
+): Promise<Answer> {
   const mode = options.thinking ? "thinking" : "quick";
   const response = await fetch(`http://127.0.0.1:${server.port}/v1/chat/completions`, {
     method: "POST",
@@ -98,6 +182,7 @@ export async function streamAnswer(
     },
     body: JSON.stringify({
       messages,
+      tools: options.tools,
       stream: true,
       ...SAMPLING[mode],
       max_tokens: options.maxTokens ?? MAX_ANSWER_TOKENS[mode],
@@ -109,15 +194,29 @@ export async function streamAnswer(
     throw new Error(`The chat model answered with an error (${response.status}).`);
   }
   let cutOff = false;
+  let triedTool = false;
+  const calls: ToolCall[] = [];
   for await (const line of readLines(response.body)) {
     const reading = /^: keepalive (\d+)\/(\d+)$/.exec(line);
-    if (reading) onReading?.(Number(reading[1]), Number(reading[2]));
+    if (reading) {
+      const [done, total] = [Number(reading[1]), Number(reading[2])];
+      // chat_server.py reports the length of a tool call this way.
+      if (total === 0) onWriting?.(done);
+      else onReading?.(done, total);
+    }
     if (!line.startsWith("data: ")) continue;
     const event = line.slice("data: ".length);
-    if (event === "[DONE]") return cutOff;
+    if (event === "[DONE]") {
+      if (triedTool && calls.length === 0) throw new Error(BROKEN_TOOL_CALL);
+      return { cutOff, calls };
+    }
     const choice = (JSON.parse(event) as StreamChunk).choices?.[0];
     if (!choice) continue;
     if (choice.finish_reason === "length") cutOff = true;
+    if (choice.finish_reason === "tool_calls") triedTool = true;
+    for (const { id, function: call } of choice.delta?.tool_calls ?? []) {
+      calls.push({ id, name: call.name, arguments: call.arguments });
+    }
     const content = choice.delta?.content ?? "";
     const thinking = choice.delta?.reasoning ?? "";
     if (content || thinking) onDelta({ content, thinking });

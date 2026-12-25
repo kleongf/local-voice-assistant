@@ -10,11 +10,12 @@ import {
   useAuiState,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
-import type { Message } from "@shared/types";
+import type { Message, ToolStep } from "@shared/types";
 import { ArrowDown, Check, Copy, FileText, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 import { answerAgain, openWorkspace, sendMessage, stopAnswer, useStore } from "../store";
 import { useVoice } from "../voice";
+import ArtifactCard from "./ArtifactCard";
 import Composer from "./Composer";
 import FileChip from "./FileChip";
 import Markdown from "./Markdown";
@@ -83,10 +84,40 @@ function convertMessage(message: Message): ThreadMessageLike {
   return {
     id: message.id,
     role: message.role,
-    content: [{ type: "text", text: message.content }],
+    content: message.steps.length
+      ? splitAtSteps(message)
+      : [{ type: "text", text: message.content }],
     createdAt: new Date(message.createdAt),
     ...(message.role === "assistant" && { status: convertStatus(message) }),
   };
+}
+
+/** The text with each tool call at the place where the model made it. */
+function splitAtSteps({ content, steps }: Message) {
+  const parts: Exclude<ThreadMessageLike["content"], string>[number][] = [];
+  let from = 0;
+  const addText = (to: number) => {
+    const text = content.slice(from, to).trim();
+    if (text) parts.push({ type: "text", text });
+    from = to;
+  };
+  for (const step of steps) {
+    addText(step.at);
+    parts.push({
+      type: "tool-call",
+      toolCallId: step.id,
+      toolName: step.name,
+      argsText: step.arguments,
+      result: step.result,
+      artifact: step,
+    });
+  }
+  addText(content.length);
+  return parts;
+}
+
+function StepCard({ artifact }: { artifact?: unknown }) {
+  return <ArtifactCard step={artifact as ToolStep} />;
 }
 
 function convertStatus(message: Message): NonNullable<ThreadMessageLike["status"]> {
@@ -196,10 +227,11 @@ function AssistantMessage() {
       )}
       {message.sources.length > 0 && <Sources message={message} />}
       {message.thinking && <Thinking message={message} />}
-      {message.content ? (
-        <MessagePrimitive.Parts components={{ Text: Markdown }} />
-      ) : (
-        !message.thinking && <Progress message={message} />
+      {(message.content || message.steps.length > 0) && (
+        <MessagePrimitive.Parts components={{ Text: Markdown, tools: { Override: StepCard } }} />
+      )}
+      {(message.writing !== undefined || (!message.content && !message.thinking)) && (
+        <Progress message={message} />
       )}
       {message.status === "stopped" && <Notice>You stopped this answer.</Notice>}
       {message.error && (
@@ -261,7 +293,10 @@ function Progress({ message }: { message: Message }) {
   const alone = useStore((state) => state.chats.filter((chat) => chat.busy).length < 2);
   if (!isAnswering(message)) return null;
   let text = "Thinking of an answer";
-  if (message.reading !== undefined) {
+  if (message.writing !== undefined) {
+    // A token is about three quarters of a word.
+    text = `Writing a file: about ${Math.round(message.writing * 0.75)} words so far`;
+  } else if (message.reading !== undefined) {
     text = `Reading: ${Math.round(message.reading * 100)}%`;
   } else if (message.status === "waiting") {
     if (loading) text = "Waiting for the model to load";

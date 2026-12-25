@@ -27,6 +27,8 @@ const contentSecurityPolicy: Plugin = {
           "font-src 'self'",
           "img-src 'self' data:",
           "connect-src 'self'",
+          // Artifacts, from the app's own server.
+          "frame-src http://127.0.0.1:*",
           "base-uri 'none'",
           "form-action 'none'",
         ].join("; "),

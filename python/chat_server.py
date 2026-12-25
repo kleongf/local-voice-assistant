@@ -1,21 +1,26 @@
 """Run the mlx_lm server for the desktop app.
 
-This is the stock server with three changes:
+This is the stock server with four changes:
 
 * It listens on a free port and reports the number, so nothing can clash.
 * It only answers requests that carry the token the app generated. Without
   that, any web page open in a browser could send prompts to it.
 * It exits when the app does, even if the app crashed.
+* It reports how long a tool call is getting. The stock server says nothing
+  until the call is complete, so the app could not show progress, and the
+  server would not notice that the app had stopped listening.
 """
 
 import hmac
 import os
 import sys
 import threading
+from collections.abc import Callable, Iterator
 from http.server import ThreadingHTTPServer
 
 import mlx.core as mx
 from mlx_lm import server
+from mlx_lm.generate import TextStateMachine
 
 import common
 
@@ -27,6 +32,28 @@ def exit_when_stdin_closes() -> None:
         os._exit(0)
 
     threading.Thread(target=wait, daemon=True).start()
+
+
+def report_tool_calls(generate: Callable) -> Callable:
+    def wrapper(
+        self: object, request: object, args: object, progress_callback: Callable
+    ) -> tuple[object, Iterator]:
+        ctx, response = generate(self, request, args, progress_callback)
+
+        def watch() -> Iterator:
+            state = ctx.text_sm.make_state(ctx.initial_state)
+            written = 0
+            for part in response:
+                state, _, name = TextStateMachine.step(state, part.text)
+                if name == "tool":
+                    written += 1
+                    # Reading progress always has a total, so 0 marks this.
+                    progress_callback(written, 0)
+                yield part
+
+        return ctx, watch()
+
+    return wrapper
 
 
 def main() -> None:
@@ -81,6 +108,7 @@ def main() -> None:
 
     server.ModelProvider.load_default = load_and_report
     server._run_http_server = serve
+    server.ResponseGenerator.generate = report_tool_calls(server.ResponseGenerator.generate)
 
     try:
         path = common.model_path("chat")

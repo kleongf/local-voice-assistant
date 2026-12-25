@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import type { Chat, FileInfo, Message, SearchResult, Workspace } from "@shared/types";
-import { estimateTokens, type PromptMessage } from "./llm";
+import type { Chat, FileInfo, Message, SearchResult, ToolStep, Workspace } from "@shared/types";
+import { estimateTokens, type HistoryMessage } from "./llm";
 import { splitIntoPassages } from "./passages";
 
 /**
@@ -101,7 +101,35 @@ const MIGRATIONS = [
     INSERT INTO passages_fts (passages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
   END;
   `,
+  // Files the model makes, and what it did with its tools.
+  `
+  ALTER TABLE messages ADD COLUMN steps TEXT NOT NULL DEFAULT '[]';
+
+  -- Has no foreign key, because an artifact outlives its chat for as long as it
+  -- takes to delete its file and its public copy.
+  CREATE TABLE artifacts (
+    id TEXT PRIMARY KEY,
+    chat_id TEXT NOT NULL,
+    name TEXT NOT NULL COLLATE NOCASE,
+    created_at INTEGER NOT NULL,
+    uploaded_version TEXT,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (chat_id, name)
+  ) STRICT;
+  CREATE TRIGGER chat_artifacts_removed AFTER DELETE ON chats BEGIN
+    UPDATE artifacts SET deleted = 1 WHERE chat_id = old.id;
+  END;
+  `,
 ];
+
+export interface ArtifactRow {
+  id: string;
+  name: string;
+  /** The version in the cloud, "" if an upload was only started, or null. */
+  uploadedVersion: string | null;
+  /** Its chat is gone, and its file and public copy have to go too. */
+  deleted: boolean;
+}
 
 /** A piece of a file's text. */
 export interface Passage {
@@ -154,10 +182,20 @@ function toMessage(row: Row, files: FileInfo[]): Message {
     sources: JSON.parse(row.sources as string) as Message["sources"],
     thinking: row.thinking as string,
     thinkingMs: row.thinking_ms as number,
+    steps: JSON.parse(row.steps as string) as ToolStep[],
     status: row.status as Message["status"],
     error: row.error as string | null,
     trimmed: row.trimmed === 1,
     createdAt: row.created_at as number,
+  };
+}
+
+function toArtifact(row: Row): ArtifactRow {
+  return {
+    id: row.id as string,
+    name: row.name as string,
+    uploadedVersion: row.uploaded_version as string | null,
+    deleted: row.deleted === 1,
   };
 }
 
@@ -392,18 +430,19 @@ export class ChatStore {
   }
 
   /** What the model gets to see of a chat: each message, after its files. */
-  getHistory(chatId: string): (PromptMessage & { id: string })[] {
+  getHistory(chatId: string): (HistoryMessage & { id: string })[] {
     const rows = this.db
       .prepare(
-        `SELECT id, role,
+        `SELECT id, role, steps,
            CASE context WHEN '' THEN content ELSE context || char(10, 10) || content END AS content
          FROM messages WHERE chat_id = ? ORDER BY position`,
       )
       .all(chatId) as Row[];
-    return rows.map(({ id, role, content }) => ({
+    return rows.map(({ id, role, content, steps }) => ({
       id: id as string,
       role: role as Message["role"],
       content: content as string,
+      steps: JSON.parse(steps as string) as ToolStep[],
     }));
   }
 
@@ -445,13 +484,14 @@ export class ChatStore {
   saveMessage(message: Message): void {
     this.db
       .prepare(
-        `UPDATE messages SET content = ?, thinking = ?, thinking_ms = ?,
+        `UPDATE messages SET content = ?, thinking = ?, thinking_ms = ?, steps = ?,
            status = ?, error = ?, trimmed = ?, sources = ? WHERE id = ?`,
       )
       .run(
         message.content,
         message.thinking,
         Math.round(message.thinkingMs),
+        JSON.stringify(message.steps),
         message.status,
         message.error,
         message.trimmed ? 1 : 0,
@@ -462,6 +502,46 @@ export class ChatStore {
 
   deleteMessage(messageId: string): void {
     this.db.prepare("DELETE FROM messages WHERE id = ?").run(messageId);
+  }
+
+  addArtifact(id: string, chatId: string, name: string): ArtifactRow {
+    this.db
+      .prepare("INSERT INTO artifacts (id, chat_id, name, created_at) VALUES (?, ?, ?, ?)")
+      .run(id, chatId, name, Date.now());
+    return this.getArtifact(id)!;
+  }
+
+  getArtifact(id: string): ArtifactRow | null {
+    const row = this.db.prepare("SELECT * FROM artifacts WHERE id = ?").get(id);
+    return row ? toArtifact(row as Row) : null;
+  }
+
+  findArtifact(chatId: string, name: string): ArtifactRow | null {
+    const row = this.db
+      .prepare("SELECT * FROM artifacts WHERE chat_id = ? AND name = ?")
+      .get(chatId, name);
+    return row ? toArtifact(row as Row) : null;
+  }
+
+  /** The artifacts of one chat, oldest first. */
+  listArtifacts(chatId: string): ArtifactRow[] {
+    const rows = this.db
+      .prepare("SELECT * FROM artifacts WHERE chat_id = ? AND deleted = 0 ORDER BY rowid")
+      .all(chatId);
+    return (rows as Row[]).map(toArtifact);
+  }
+
+  /** Every artifact, including those that still have to be deleted. */
+  listAllArtifacts(): ArtifactRow[] {
+    return (this.db.prepare("SELECT * FROM artifacts").all() as Row[]).map(toArtifact);
+  }
+
+  setUploaded(id: string, version: string): void {
+    this.db.prepare("UPDATE artifacts SET uploaded_version = ? WHERE id = ?").run(version, id);
+  }
+
+  forgetArtifact(id: string): void {
+    this.db.prepare("DELETE FROM artifacts WHERE id = ?").run(id);
   }
 
   /** Find chats by title or by the text of their messages, newest first. */

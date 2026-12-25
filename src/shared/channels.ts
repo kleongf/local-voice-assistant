@@ -19,6 +19,8 @@ export const REQUESTS = [
   "sendMessage",
   "answerAgain",
   "stopAnswer",
+  "listArtifacts",
+  "showArtifactInFolder",
   "askForMicrophone",
   "openMicrophoneSettings",
   "transcribe",
@@ -31,4 +33,5 @@ export const EVENTS = {
   chats: "event:chats",
   workspaces: "event:workspaces",
   message: "event:message",
+  artifacts: "event:artifacts",
 } as const;

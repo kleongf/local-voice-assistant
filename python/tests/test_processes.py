@@ -138,6 +138,13 @@ def test_refuses_requests_without_the_token(chat: int) -> None:
         ask(chat, token="wrong")
 
 
+def test_reports_how_long_a_tool_call_is_getting(chat: int) -> None:
+    # Makes the model say only "<tool_call>", so everything after the first is
+    # inside the call.
+    lines = ask(chat, logit_bias={"260": 100})
+    assert [x for x in lines if x.endswith("/0")][-1] == ": keepalive 5/0"
+
+
 def test_hanging_up_stops_the_answer_quietly(models: Path) -> None:
     process = Process("chat_server.py", models)
     port = process.read()["port"]

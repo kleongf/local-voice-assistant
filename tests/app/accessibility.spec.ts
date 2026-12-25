@@ -76,5 +76,14 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.page.getByRole("menuitem", { name: "Archive" }).click();
     await app.chat("Archived chats").click();
     await check("archive");
+
+    await app.page.getByRole("button", { name: "New chat", exact: true }).click();
+
+    await app.page.setViewportSize({ width: 1280, height: 760 });
+    await app.send("make notes");
+    const artifact = app.page.frameLocator("iframe");
+    await expect(artifact.getByRole("heading", { name: "Trip notes" })).toBeVisible();
+    await expect(app.answers.last()).toContainText("The file is ready.");
+    await check("artifact");
   });
 }

@@ -18,5 +18,5 @@
       "@shared/*": ["./src/shared/*"]
     }
   },
-  "include": ["src", "tests", "*.config.ts"]
+  "include": ["src", "cloud/worker.ts", "tests", "*.config.ts"]
 }

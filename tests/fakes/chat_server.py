@@ -9,6 +9,21 @@ from pathlib import Path
 import common
 
 TOKEN = os.environ["ASSISTANT_TOKEN"]
+NOTES = "# Trip notes\n\n- Pack the tent\n- [ ] Walk $3 \\times 5$ km\n"
+PAGE = """<!doctype html><button onclick="n.textContent = 'Clicked 1'">Count</button>
+<p id="n"></p><p id="log"></p>
+<button onclick="location.href = 'https://example.com/?secret'">Leave</button><script>
+fetch("https://example.com/").catch(() => {
+  try { parent.document.title; } catch { log.textContent = "Blocked: internet, app"; }
+});
+</script>"""
+TOOL_CALLS = {
+    "make notes": ("write_file", {"name": "notes.md", "content": NOTES}),
+    "change notes": (
+        "edit_file", {"name": "notes.md", "old_text": "tent", "new_text": "canoe"}
+    ),
+    "make a page": ("write_file", {"name": "counter.html", "content": PAGE}),
+}  # fmt: skip
 FORMATTED = (Path(__file__).parent / "formatted.md").read_text()
 
 
@@ -20,7 +35,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(f"{line}\n\n".encode())
         self.wfile.flush()
 
-    def delta(self, finish: str | None = None, **delta: str) -> None:
+    def delta(self, finish: str | None = None, **delta: object) -> None:
         choice = {"index": 0, "finish_reason": finish, "delta": delta}
         self.write(f"data: {json.dumps({'choices': [choice]})}")
 
@@ -42,7 +57,19 @@ class Handler(BaseHTTPRequestHandler):
         text = messages[-1]["content"]
         pause = 0.01
         finish = "stop"
-        if text.startswith("Write a title of"):
+        call = next((c for words, c in TOOL_CALLS.items() if words in text), None)
+        if messages[-1]["role"] == "tool":
+            answer = "The file is ready."
+        elif call and body.get("tools"):
+            for written in range(1, 2000 if "slowly" in text else 40):
+                self.write(f": keepalive {written}/0")
+                time.sleep(0.02)
+            name, arguments = call
+            function = {"name": name, "arguments": json.dumps(arguments)}
+            self.delta("tool_calls", tool_calls=[{"id": "call", "function": function}])
+            self.write("data: [DONE]")
+            return
+        elif text.startswith("Write a title of"):
             answer = "**Pretend title.**"
         elif "show formatting" in text:
             answer = FORMATTED

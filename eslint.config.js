@@ -12,6 +12,10 @@ export default defineConfig(
     languageOptions: { parserOptions: { projectService: true } },
   },
   {
+    files: ["cloud/*.js"],
+    languageOptions: { globals: { console: "readonly", process: "readonly" } },
+  },
+  {
     files: ["src/renderer/public/*.js"],
     languageOptions: {
       globals: { AudioWorkletProcessor: "readonly", registerProcessor: "readonly" },

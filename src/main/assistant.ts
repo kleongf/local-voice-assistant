@@ -5,11 +5,14 @@ import type {
   FileUse,
   Message,
   NewMessage,
+  ToolStep,
   Workspace,
 } from "@shared/types";
 import { fitsWhole } from "@shared/files";
+import type { Artifacts } from "./artifacts";
 import {
   HISTORY_TOKENS,
+  MAX_TOOL_ROUNDS,
   SAVE_EVERY_MS,
   SHOW_EVERY_MS,
   SHOW_READING_FROM_TOKENS,
@@ -23,9 +26,11 @@ import {
   cleanTitle,
   MODEL_STOPPED,
   type PromptMessage,
+  roundPrompt,
   streamAnswer,
   titleFromMessage,
 } from "./llm";
+import { runTool, TOOLS } from "./tools";
 
 interface Job {
   chatId: string;
@@ -53,6 +58,7 @@ export class Assistant {
 
   constructor(
     private readonly store: ChatStore,
+    private readonly artifacts: Artifacts,
     private readonly getServer: (signal: AbortSignal) => Promise<ChatServer>,
     private readonly events: Events,
   ) {}
@@ -104,6 +110,7 @@ export class Assistant {
   delete(chatId: string): void {
     this.stop(chatId);
     this.store.deleteChat(chatId);
+    void this.artifacts.sync();
     this.chatsChanged();
   }
 
@@ -135,7 +142,6 @@ export class Assistant {
     const { message, options, abort } = job;
     let lastShown = 0;
     let lastSaved = 0;
-    let thinkingSince = 0;
     try {
       const server = await this.getServer(abort.signal);
       abort.signal.throwIfAborted();
@@ -144,42 +150,87 @@ export class Assistant {
       message.sources = prompt.sources;
       message.status = "streaming";
       this.save(message);
-      const cutOff = await streamAnswer(
-        server,
-        prompt.messages,
-        { thinking: options.thinking, signal: abort.signal },
-        {
-          onReading: (done, total) => {
-            if (total < SHOW_READING_FROM_TOKENS) return;
-            message.reading = done / total;
-            this.events.onMessage({ ...message });
-          },
-          onDelta: (delta) => {
-            const now = Date.now();
-            delete message.reading;
-            if (delta.thinking) {
-              thinkingSince ||= now;
-              message.thinking += delta.thinking;
-              message.thinkingMs = now - thinkingSince;
-            }
-            // The model starts its answer with blank lines after thinking.
-            message.content = message.content
-              ? message.content + delta.content
-              : delta.content.trimStart();
-            if (now - lastSaved >= SAVE_EVERY_MS) {
-              lastSaved = now;
-              this.save(message);
-            } else if (now - lastShown >= SHOW_EVERY_MS) {
+      for (let round = 0; ; round++) {
+        const contentBefore = message.content.length;
+        const thinkingBefore = message.thinking.length;
+        const thoughtMs = message.thinkingMs;
+        let thinkingSince = 0;
+        // Nothing has been written since the last tool call.
+        let newPart = true;
+        const { cutOff, calls } = await streamAnswer(
+          server,
+          prompt.messages,
+          { thinking: options.thinking, tools: TOOLS, signal: abort.signal },
+          {
+            onReading: (done, total) => {
+              if (total < SHOW_READING_FROM_TOKENS) return;
+              message.reading = done / total;
               this.events.onMessage({ ...message });
-            } else {
-              return;
-            }
-            lastShown = now;
+            },
+            onWriting: (tokens) => {
+              message.writing = tokens;
+              if (Date.now() - lastShown < SHOW_EVERY_MS) return;
+              lastShown = Date.now();
+              this.events.onMessage({ ...message });
+            },
+            onDelta: (delta) => {
+              const now = Date.now();
+              delete message.reading;
+              delete message.writing;
+              if (delta.thinking) {
+                thinkingSince ||= now;
+                message.thinking += delta.thinking;
+                message.thinkingMs = thoughtMs + now - thinkingSince;
+              }
+              // The model starts its answer with blank lines after thinking.
+              const content = newPart ? delta.content.trimStart() : delta.content;
+              if (content) {
+                if (newPart && message.content) message.content += "\n\n";
+                message.content += content;
+                newPart = false;
+              }
+              if (now - lastSaved >= SAVE_EVERY_MS) {
+                lastSaved = now;
+                this.save(message);
+              } else if (now - lastShown >= SHOW_EVERY_MS) {
+                this.events.onMessage({ ...message });
+              } else {
+                return;
+              }
+              lastShown = now;
+            },
           },
-        },
-      );
-      if (cutOff) {
-        message.error = "This answer reached the length limit, so it may be incomplete.";
+        );
+        delete message.writing;
+        if (cutOff) {
+          message.error = "This answer reached the length limit, so it may be incomplete.";
+        }
+        if (calls.length === 0) break;
+
+        message.content = message.content.trimEnd();
+        const at = message.content.length;
+        const steps: ToolStep[] = [];
+        for (const call of calls) {
+          abort.signal.throwIfAborted();
+          const result = await runTool(this.artifacts, job.chatId, call);
+          if (this.closed) return false;
+          steps.push({ ...call, ...result, at, round });
+          message.steps = [...message.steps, steps.at(-1)!];
+          this.save(message);
+        }
+        if (cutOff) break;
+        if (round + 1 >= MAX_TOOL_ROUNDS) {
+          message.error = "The model kept using tools without finishing, so it was stopped.";
+          break;
+        }
+        prompt.messages.push(
+          ...roundPrompt(
+            message.content.slice(contentBefore).trim(),
+            steps,
+            message.thinking.slice(thinkingBefore).trim(),
+          ),
+        );
+        if (message.thinking.length > thinkingBefore) message.thinking += "\n\n";
       }
       this.finish(job, "done");
       return prompt.isFirst && message.content !== "";
@@ -224,7 +275,8 @@ export class Assistant {
     const history = store.getHistory(job.chatId).filter(({ id }) => id !== job.message.id);
     const newest = history.at(-1)!;
     newest.content = question.content;
-    let prompt = buildPrompt(system, history, HISTORY_TOKENS);
+    const made = store.listArtifacts(job.chatId).map(({ name }) => name);
+    let prompt = buildPrompt(system, history, HISTORY_TOKENS, made);
     let sources: FileUse[] = [];
     // The files can push old messages out, along with passages that were in
     // them. In that case, choose once more, knowing what is really left.
@@ -240,7 +292,7 @@ export class Assistant {
       newest.content = files.context ? `${files.context}\n\n${question.content}` : question.content;
       store.saveContext(question.id, files.context);
       sources = [...shared, ...files.uses];
-      prompt = buildPrompt(system, history, HISTORY_TOKENS);
+      prompt = buildPrompt(system, history, HISTORY_TOKENS, made);
       if (prompt.messages.length === before) break;
     }
     return { ...prompt, sources, isFirst: history.length === 1 };
@@ -254,6 +306,7 @@ export class Assistant {
   private finish(job: Job, status: Message["status"]): void {
     job.message.status = status;
     delete job.message.reading;
+    delete job.message.writing;
     job.message.content = job.message.content.trimEnd();
     this.save(job.message);
     this.chatsChanged();
@@ -280,19 +333,24 @@ export class Assistant {
   }
 
   /**
-   * Have the model read the system prompt, which it then remembers. Otherwise
+   * Have the model read the system prompt and its tools, which it then remembers. Otherwise
    * the first answer after a launch takes several seconds longer to start.
    */
   async warmUp(): Promise<void> {
     if (this.jobs.length > 0) return;
-    await this.inBackground(1, [
-      ...buildPrompt(SYSTEM_PROMPT, []).messages,
-      { role: "user", content: "Hi" },
-    ]);
+    await this.inBackground(
+      1,
+      [...buildPrompt(SYSTEM_PROMPT, []).messages, { role: "user", content: "Hi" }],
+      TOOLS,
+    );
   }
 
   /** Ask for something that can be dropped as soon as a real message comes. */
-  private async inBackground(maxTokens: number, messages: PromptMessage[]): Promise<string> {
+  private async inBackground(
+    maxTokens: number,
+    messages: PromptMessage[],
+    tools?: object[],
+  ): Promise<string> {
     const abort = (this.background = new AbortController());
     const timer = setTimeout(() => abort.abort(), 20_000);
     let text = "";
@@ -300,7 +358,7 @@ export class Assistant {
       await streamAnswer(
         await this.getServer(abort.signal),
         messages,
-        { thinking: false, maxTokens, signal: abort.signal },
+        { thinking: false, tools, maxTokens, signal: abort.signal },
         { onDelta: ({ content }) => (text += content) },
       );
       return text;

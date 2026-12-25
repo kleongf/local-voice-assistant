@@ -4,6 +4,8 @@ export const SYSTEM_PROMPT = `You are a helpful assistant running privately on t
 - Put code in fenced blocks and name the language.
 - Write math in LaTeX: $x^2$ inside a sentence, and $$ on separate lines around a displayed equation.
 - For math, check the result before you give it.
+- Answer in the chat by default. When the user asks for a function, a code example, or an explanation, write it in the chat and do not make a file.
+- Use write_file only when the user asks for a document, a web page, or a file. Then say in one sentence what you made, without repeating its contents.
 - You can read the text of files the user shares here. You cannot browse the web, run code, or open anything else. If you are not sure about something, say so.`;
 
 /**
@@ -26,6 +28,9 @@ export const SAMPLING = {
 } as const;
 
 export const MAX_ANSWER_TOKENS = { quick: 4096, thinking: 16_384 } as const;
+
+/** An answer that keeps using tools without finishing is stopped here. */
+export const MAX_TOOL_ROUNDS = 8;
 
 /** How often a streaming answer goes to the window, and to disk. */
 export const SHOW_EVERY_MS = 50;

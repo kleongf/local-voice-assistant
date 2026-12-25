@@ -11,14 +11,16 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "npm run typecheck && electron-vite build",
+    "dev": "npm run build:viewer && electron-vite dev",
+    "build": "npm run typecheck && electron-vite build && npm run build:viewer",
+    "build:viewer": "vite build --config vite.viewer.config.ts",
+    "cloud:setup": "npm run build:viewer && node cloud/setup.js",
     "package": "npm run build && cp -f \"$(command -v uv)\" build/uv && electron-builder --mac",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:app": "electron-vite build && playwright test",
+    "test:app": "electron-vite build && npm run build:viewer && playwright test",
     "test:real": "playwright test --config playwright.real.config.ts",
     "test:python": "uv run --directory python pytest -q"
   },
